@@ -57,7 +57,7 @@ function bnSnapshot() {
   const el = document.querySelector(".bn-doc");
   if (!el) return "";
   const doc = el.cloneNode(true);
-  doc.querySelectorAll("input.bn-in").forEach((i) => { const sp = document.createElement("b"); sp.textContent = i.dataset.k === "amount" ? $(i.value) : i.value; i.replaceWith(sp); });
+  doc.querySelectorAll("input.bn-in").forEach((i) => { const sp = document.createElement("b"); sp.textContent = i.dataset.k === "amount" ? $$(i.value) : i.value; i.replaceWith(sp); });
   doc.querySelectorAll(".small").forEach((x) => { if (x.textContent.includes("свій рядок")) x.remove(); });
   if ((S.cache.bonus || {}).status === "draft") doc.insertAdjacentHTML("afterbegin", '<div class="bn-wm">ПРОЄКТ</div>');
   return doc.outerHTML;
@@ -141,31 +141,38 @@ Object.assign(S.actions, {
     const s = S.cache.bonus;
     await S.pdfA4(b, S.a4(bnSnapshot(), `ВП-${String(s.id).padStart(4, "0")}`, { bare: true }), `ВП-${String(s.id).padStart(4, "0")}_${s.label}`);
   }),
-  bntxt: () => {
-    const { lines, total } = massTxt(S.cache.bonus);
+  bntxt: (b) => busy(b, async () => {
+    let s = S.cache.bonus;
+    const warn = { draft: "Відомість ще формується й не схвалена куратором. Зміни на бланку буде збережено (з перевіркою лімітів), і файл сформується зі збережених сум. Продовжити?",
+      sent: "Відомість ще не схвалена куратором. Сформувати файл для виплати?",
+      paid: "Премії за цей тиждень уже позначено ВИПЛАЧЕНИМИ. Повторне вставлення файлу в планшет виплатить їх удруге. Все одно завантажити?" }[s.status];
+    if (warn && !confirm(warn)) return;
+    if (s.status === "draft") { await save(); s = S.cache.bonus = await call(`/api/bonus/${s.id}`); }  // лише збережені й перевірені сервером суми
+    const { lines, total } = massTxt(s);
     if (!lines.length) return toast("У відомості немає жодної ненульової премії", 1);
-    const s = S.cache.bonus, a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
     a.download = `premii_VP-${String(s.id).padStart(4, "0")}_${s.label.replace(/[^\d.–-]/g, "")}.txt`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(`Файл для планшета: ${lines.length} ${lines.length === 1 ? "рядок" : lines.length < 5 ? "рядки" : "рядків"} · разом ${$$(total)}` + (s.status === "draft" ? " · відомість ще не подана" : ""));
-  },
+    const n = lines.length, w = n % 10 === 1 && n % 100 !== 11 ? "рядок" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "рядки" : "рядків";
+    toast(`Файл для планшета: ${n} ${w} · разом ${$$(total)}`);
+    if (s.status === "draft") S.render();
+  }),
   bncopy: async () => {
     try { await navigator.clipboard.writeText(S.cache.bonus.report); toast("Звіт для куратора скопійовано"); }
     catch (e) { prompt("Скопіюйте звіт:", S.cache.bonus.report); }
   },
 });
-// Рядки для ігрового планшета «Масові премії»: статік;сума;коментар. У чернетці беремо суми з полів бланка (навіть незбережені).
+// Рядки для ігрового планшета «Масові премії»: статік;сума;коментар — лише зі збережених на сервері сум.
+// Коментар — тільки ASCII-дефіс і без «;»/Tab (це роздільники планшета). Один статік — один рядок.
 function massTxt(s) {
-  const typed = {};
-  document.querySelectorAll(".bn-t tr[data-sid]").forEach((tr) => { const i = tr.querySelector("[data-k=amount]"); if (i) typed[tr.dataset.sid] = +i.value || 0; });
-  const note = `Премія за тиждень ${s.label}`;
-  const lines = [];
+  const note = `Премія за тиждень ${s.label}`.replace(/[–—]/g, "-").replace(/[;\t\r\n]/g, " ");
+  const lines = [], seen = new Set();
   let total = 0;
   for (const r of s.rows) {
-    const sid = String(r.sid || "").trim(), amt = Math.round(typed[r.sid] ?? r.amount ?? 0);
-    if (!/^\d+$/.test(sid) || amt <= 0) continue;  // без статіка або з нульовою премією — пропускаємо
-    lines.push(`${sid};${amt};${note}`); total += amt;
+    const sid = String(r.sid ?? "").trim(), amt = Math.floor(Number(r.amount) || 0);
+    if (!/^[1-9]\d*$/.test(sid) || amt <= 0 || seen.has(sid)) continue;  // без статіка, з нульовою премією або дубль — пропускаємо
+    seen.add(sid); lines.push(`${sid};${amt};${note}`); total += amt;
   }
   return { lines, total };
 }
