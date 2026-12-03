@@ -13,7 +13,7 @@ import core
 import overrides as ov
 from core import Fail
 from db import db, now_ms
-from roles import CURATOR_ROLE, DEPTS, PRESS_ROLE, PROSECUTOR_ROLE, RANK_ROLES, RANKS, SBU_ROLE, rank_name
+from roles import CURATOR_ROLE, DEPTS, PRESS_ROLE, PROSECUTOR_ROLE, RANK_ROLES, RANKS, SBU_ROLE, SENIOR_ROLE, rank_name
 
 log = logging.getLogger("sova.admin")
 STARTED = time.time()
@@ -139,7 +139,8 @@ def roles_report() -> list[dict]:
     g = core.guild()
     me = g.me if g else None
     items = [("SBU", "Основна роль СБУ", SBU_ROLE), ("CUR", "Куратор СБУ (прихована)", CURATOR_ROLE),
-             ("PRS", "Генеральний прокурор", PROSECUTOR_ROLE), ("PRESS", "Прес-служба", PRESS_ROLE)]
+             ("PRS", "Генеральний прокурор", PROSECUTOR_ROLE), ("PRESS", "Прес-служба", PRESS_ROLE),
+             ("SEN", "Старший склад (звання 11–15, автоматично)", SENIOR_ROLE)]
     items += [(f"R{i + 1}", f"Звання {i + 1}: {RANKS[i][0]}", rid) for i, rid in enumerate(RANK_ROLES)]
     items += [(k, f"Відділ: {d['n']}", d["role"]) for k, d in DEPTS.items() if d.get("role")]
     out = []
