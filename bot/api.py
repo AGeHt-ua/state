@@ -156,7 +156,7 @@ async def meta(request):
         "ranks": [{"n": n, "g": g, "days": d} for n, g, d in RANKS],
         "depts": {k: {"s": v["s"], "n": v["n"], "color": f"#{v['color']:06x}"} for k, v in DEPTS.items()},
         "opsDepts": OPS_DEPTS,
-        "acts": {k: {"n": v[0], "p": c[k], "d": v[2], "art": v[3]} for k, v in ACTS.items()},
+        "acts": {k: {"n": v[0], "p": c[k], "d": v[2], "art": v[3], "off": k in core.ACTS_OFF} for k, v in ACTS.items()},
         "rapTypes": RAP_TYPES,
     })
 

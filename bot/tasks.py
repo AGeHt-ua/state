@@ -251,7 +251,7 @@ def _clean(b: dict) -> dict:
     kind = b.get("kind") if b.get("kind") in KIND else "auto"
     x = {"title": title, "descr": str(b.get("descr") or "").strip()[:1500], "prio": b.get("prio") if b.get("prio") in PRIO else "normal"}
     if kind == "auto":
-        x["acts"] = [k for k in dict.fromkeys(b.get("acts") or []) if k in ACTS][:12]
+        x["acts"] = [k for k in dict.fromkeys(b.get("acts") or []) if k in ACTS and k not in core.ACTS_OFF][:12]
         try:
             x["target"] = int(b.get("target") or 0)
         except (TypeError, ValueError):
