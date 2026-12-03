@@ -60,7 +60,7 @@ OTHER, OTHER_MAX = "other", 6
 BUILTIN_ACTS = dict(ACTS)
 # Пункти звітів, додані в адмін-панелі (налаштування «acts_custom»): {key: {n, p, d, art, off}}.
 # Вони вливаються прямо в ACTS. off=True — пункт видалено, але старі звіти з ним ще є: назва лишається, нові звіти не подаються.
-ACTS_OFF: set[str] = set()
+ACTS_OFF: set[str] = {OTHER}  # «Інше» прибрано (2026-12-03): нові звіти не подаються, старі лишаються й перевіряються як були
 ACT_DEPTS = ("orv", "deb", "atc", "alpha", "vvb", "vkpp", "academy", "press", "lead")
 
 
@@ -69,6 +69,7 @@ async def load_custom_acts():
     for k in [k for k in ACTS if k not in BUILTIN_ACTS]:
         del ACTS[k]
     ACTS_OFF.clear()
+    ACTS_OFF.add(OTHER)
     for k, v in custom.items():
         if k in BUILTIN_ACTS:
             continue
