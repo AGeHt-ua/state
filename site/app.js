@@ -21,6 +21,15 @@ const UI = { view: "home", tabs: {}, rapType: "promo", busy: false };
 /* ---------------- утиліти ---------------- */
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Гербова печатка СБУ — на документах, які погодив або підписав Голова СБУ чи Заступник Голови (звання 14–15).
+// p — підписант {rank?, rankName?}; on — умова (документ справді погоджено/підписано). Ставиться одразу після .kf-sign.
+const TOP_RANKS = ["Голова СБУ", "Заступник Голови СБУ"];
+const isTop = (p) => !!p && (Number(p.rank) >= 14 || TOP_RANKS.includes(p.rankName));
+const seal = (p, on = true) => {
+  if (!on || !isTop(p)) return "";
+  const k = [...String(p.name || p.sid || "")].reduce((a, c) => a + c.charCodeAt(0), 0);  // кут сталий для людини, але «живий»
+  return `<span class="seal" aria-label="Печатка СБУ"><img src="sbu-stamp.png" alt="" crossorigin="anonymous" style="--r:${-20 + k % 17}deg"></span>`;
+};
 // дата з роком (службові документи, PDF і картинки в Discord), напр. «05.11.2026, 20:31»
 const fmtDT = (t) => t ? new Date(t).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 // посилання з даних користувачів — лише веб-адреси (javascript: та інше стало б шкідливою кнопкою)
@@ -554,7 +563,7 @@ function actDoc(a) {
     ${sec("IV", "Докази", a.evidence || a.files.length ? `<ol class="kd-ev">${a.evidence ? `<li><div>Відеозапис (відкат)</div><div class="mono small">${esc(a.evidence)}</div>
         ${safeUrl(a.evidence) ? `<div class="files"><a class="btn sm" href="${esc(safeUrl(a.evidence))}" target="_blank" rel="noopener">▶ Відкрити</a></div>` : ""}</li>` : ""}
       ${a.files.length ? `<li><div>Додатки: ${a.files.length} (зберігаються в ЄІС «Сова»)</div><div class="files">${a.files.map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">📎 Файл ${i + 1}</button>`).join("")}</div></li>` : ""}</ol>` : "<p>—</p>")}
-    ${sec("V", "Резолюція", `<p class="kd-text">${a.status === "wait" ? "Очікує перевірки керівником підрозділу." : `${esc(stLabel[a.status] || "")}${a.reviewer ? ` · ${esc(a.reviewer.rankName || "")} <span class="kf-sign">${esc(a.reviewer.name)}</span>` : ""}${a.reviewed ? ` · ${fmtDT(a.reviewed)}` : ""}`}</p>`)}
+    ${sec("V", "Резолюція", `<p class="kd-text">${a.status === "wait" ? "Очікує перевірки керівником підрозділу." : `${esc(stLabel[a.status] || "")}${a.reviewer ? ` · ${esc(a.reviewer.rankName || "")} <span class="kf-sign">${esc(a.reviewer.name)}</span>${seal(a.reviewer, a.status === "ok")}` : ""}${a.reviewed ? ` · ${fmtDT(a.reviewed)}` : ""}`}</p>`)}
     <div class="act-stamp ${sc}">${sw}</div>
     <footer class="kd-foot">ЄІС «Сова» · ${docNo("ЗВТ", a.id)} · Для службового користування</footer></div>`;
 }
@@ -715,7 +724,7 @@ function rapDoc(r) {
       <div class="blank-sign"><span>${new Date(r.t).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span><span class="kf-sign">${esc(a.name)}</span></div>
       ${["transfer", "assign"].includes(r.type) ? `<div class="rap-visas"><b>Візи погодження</b>${trVisas(r)}</div>` : ""}
       <div class="rap-res"><b>Резолюція:</b> ${r.status === "wait" ? `очікує розгляду${r.stageLabel ? " · зараз: " + esc(r.stageLabel) : ""}` : esc(sw.toLowerCase())}
-        ${r.reviewer ? ` · ${esc(r.reviewer.rankName || "")} <span class="kf-sign">${esc(r.reviewer.name)}</span>` : ""}${r.reviewed ? ` · ${fmtDT(r.reviewed)}` : ""}
+        ${r.reviewer ? ` · ${esc(r.reviewer.rankName || "")} <span class="kf-sign">${esc(r.reviewer.name)}</span>${seal(r.reviewer, r.status === "ok")}` : ""}${r.reviewed ? ` · ${fmtDT(r.reviewed)}` : ""}
         ${r.rejNote ? `<div class="rap-rej"><b>Причина відмови:</b> ${esc(r.rejNote)}</div>` : ""}</div>
       <div class="rap-stamp ${sc}">${sw}</div>
     </div>`;
@@ -1503,7 +1512,7 @@ async function switchRapType(t) {
 }
 
 // Спільні хелпери для модулів (cases.js)
-window.SOVA = { esc, fmtDT, call, toast, $, uploadFiles, render, refreshMe, views: VIEWS, actions: A, forms: F, onNav: HOOKS, cache: {},
+window.SOVA = { esc, fmtDT, call, toast, $, seal, isTop, uploadFiles, render, refreshMe, views: VIEWS, actions: A, forms: F, onNav: HOOKS, cache: {},
   ME: () => ME, META: () => META, routes: ROUTES, safeUrl, showFile, cached, setDirty: (v) => { DIRTY = !!v; }, snapshots: SNAP, reloadMeta: async () => { META = await call("/api/meta"); } };
 
 window.SOVA.docImageFns = Object.assign(window.SOVA.docImageFns || {}, { act: actImage, rap: rapImage });

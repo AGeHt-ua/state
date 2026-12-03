@@ -51,7 +51,7 @@ function blank(p, author) {
       ${row("12. Рішення", `<b>${esc((M.decision || {})[x.decision] || "")}</b>${x.decision === "short" && x.term ? ` на ${x.term} р.` : ""}${x.fine ? ` · штраф $${x.fine}` : ""}`)}
       ${row("13. Зауваження учасників", esc(x.remarks) || "не надходили")}
     </table>
-    <div class="prot-sign"><span>Протокол склав: ${esc(a.rankName || "")} ${esc(a.name || "")}</span><span class="kf-sign">${p.status === "signed" || p.status === "void" ? esc(a.name || "") : ""}</span><span>${p.signed ? dt(p.signed) : "не підписано"}</span></div>
+    <div class="prot-sign"><span>Протокол склав: ${esc(a.rankName || "")} ${esc(a.name || "")}</span><span class="kf-sign">${p.status === "signed" || p.status === "void" ? esc(a.name || "") : ""}${S.seal(a, p.status === "signed")}</span><span>${p.signed ? dt(p.signed) : "не підписано"}</span></div>
     ${p.status === "void" ? `<div class="prot-stamp">АНУЛЬОВАНО</div>` : p.status === "signed" ? `<div class="prot-stamp ok">ЗАРЕЄСТРОВАНО</div>` : ""}</div>`;
 }
 

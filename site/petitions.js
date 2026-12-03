@@ -25,7 +25,7 @@ function blank(p) {
   const m = M(), k = m.kinds[p.kind] || {}, x = p.data || {}, a = p.author || {};
   const skip = new Set(["addressee", "subject", "body"]);
   const rows = (k.fields || []).filter((f) => !skip.has(f) && x[f]).map((f) => `<p class="fin-row"><b>${esc(m.fields[f].n)}:</b> ${esc(x[f])}</p>`).join("");
-  const visas = (p.visas || []).map((v) => `<div class="fin-visa"><b>${v.stage === "mgmt" ? "ПОГОДЖЕНО" : "ЗАТВЕРДЖЕНО"}</b><span>${esc(v.rankName || "")}</span><span class="kf-sign">${esc(v.name)}</span><span>${fmtDT(v.t)}</span></div>`).join("");
+  const visas = (p.visas || []).map((v) => `<div class="fin-visa"><b>${v.stage === "mgmt" ? "ПОГОДЖЕНО" : "ЗАТВЕРДЖЕНО"}</b><span>${esc(v.rankName || "")}</span><span class="kf-sign">${esc(v.name)}${S.seal(v)}</span><span>${fmtDT(v.t)}</span></div>`).join("");
   return `<div class="blank fin-blank pet-blank">
     <div class="fin-to">${k.to === "person" ? "Кому" : "До"}: ${esc(addrOf(k, x))}<br>Від: ${esc(a.rankName || "")} ${esc(a.name || "")}, ${esc(deptName(a.dept) || "")}<br>Державна організація: Служба безпеки штату NG</div>
     <div class="blank-title">${docOf(k).split("").join(" ")}</div>
@@ -34,7 +34,7 @@ function blank(p) {
     ${k.ask ? "" : `<p>${esc(x.body || "…").replace(/\n/g, "<br>")}</p>`}
     ${rows}
     ${k.group === "summons" && k.note ? `<p class="fin-row"><i>${esc(k.note)}</i></p>` : ""}
-    <div class="fin-sign"><span><b>Дата:</b> ${day(p.approved || p.t)}</span><span><b>Підпис:</b> <span class="kf-sign">${esc(a.name || "")}</span></span></div>
+    <div class="fin-sign"><span><b>Дата:</b> ${day(p.approved || p.t)}</span><span><b>Підпис:</b> <span class="kf-sign">${esc(a.name || "")}${S.seal(a, ["approved", "posted", "granted", "denied"].includes(p.status))}</span></span></div>
     ${visas}</div>`;
 }
 const a4 = (p) => S.a4(blank(p), p.no || "КЛП-нов.", { noTo: true, date: day(p.approved || p.t), sub: (M().kinds[p.kind] || {}).group === "summons" ? "Повістка" : "Клопотання" });

@@ -65,6 +65,14 @@ function bnSnapshot() {
 
 S.docImageFns.bn = async (id) => { const html = bnSnapshot(); return html ? S.docImage("bn", id, S.a4(html, `ВП-${String(id).padStart(4, "0")}`, { bare: true })) : false; };
 
+// Звання тих, хто подав/виплатив (для печатки Голови/Заступника): історія відомості зберігає лише жетон та ім'я
+let ranks = null;
+async function loadRanks() {
+  if (ranks) return;
+  try { ranks = Object.fromEntries((await call("/api/staff")).map((p) => [p.sid, p.rank])); } catch (e) { ranks = {}; }
+}
+const rankOf = (s, sid) => (ranks || {})[sid] ?? (s.rows.find((x) => x.sid === sid) || {}).rank ?? (S.ME().me.sid === sid ? S.ME().me.rank : 0);
+
 function docView(s) {
   const me = S.ME().me.sid, edit = s.status === "draft", c = s.cfg, D = S.META().depts, r = S.ME().bonus;
   const pct = c.limit ? Math.min(1.2, s.total / c.limit) : 0;
@@ -96,7 +104,7 @@ function docView(s) {
     <div class="bn-signs">
       ${[["sent", "Подав куратору"], ["approved", "Схвалення куратора"], ["paid", "Виплату здійснив"]].map(([a, t]) => {
         const h = [...s.history].reverse().find((x) => x.action === a);
-        return `<div class="kf-visa ${h ? "ok" : ""}"><div class="kf-visa-t">${t}</div>${h ? `<div class="kf-visa-s">${{ sent: "ПОДАНО", approved: "СХВАЛЕНО", paid: "ВИПЛАЧЕНО" }[a]}</div><div class="kf-sign">${esc(h.name)}</div><div class="kf-visa-d">${fmtDT(h.t)}</div>` : '<div class="kf-visa-e">очікує</div>'}</div>`;
+        return `<div class="kf-visa ${h ? "ok" : ""}"><div class="kf-visa-t">${t}</div>${h ? `<div class="kf-visa-s">${{ sent: "ПОДАНО", approved: "СХВАЛЕНО", paid: "ВИПЛАЧЕНО" }[a]}</div><div class="kf-sign">${esc(h.name)}${S.seal({ ...h, rank: rankOf(s, h.sid) }, a !== "approved")}</div><div class="kf-visa-d">${fmtDT(h.t)}</div>` : '<div class="kf-visa-e">очікує</div>'}</div>`;
       }).join("")}
     </div>
     <footer class="kd-foot">П. 1.55 Загальних правил державних організацій · ст. 22 Трудового кодексу штату NG · ЄІС «Сова»</footer>
@@ -105,7 +113,7 @@ function docView(s) {
 
 async function view() {
   const r = S.ME().bonus || {};
-  if (st.id && r.manage) { const s = await call(`/api/bonus/${st.id}`); S.cache.bonus = s; return docView(s); }
+  if (st.id && r.manage) { const [s] = await Promise.all([call(`/api/bonus/${st.id}`), loadRanks()]); S.cache.bonus = s; return docView(s); }
   const d = await call("/api/bonus");
   const t = st.tab || (r.manage ? "list" : "mine");
   const tabs = [["mine", "Мої премії"], ...(r.manage ? [["list", "Відомості"], ["cfg", "Ліміти"]] : [])];

@@ -74,6 +74,11 @@
 .kf-visa.ok .kf-visa-s{color:#24603a}.kf-visa.warn .kf-visa-s{color:#a2621a}.kf-visa.bad .kf-visa-s{color:var(--red)}.kf-visa.cur .kf-visa-s{color:#1e4f8c}
 .kf-visa-e{font:italic 13px "PT Serif",serif;color:#8a8070;margin-top:14px}
 .kf-sign{font:600 24px/1 "Caveat",cursive;color:#1e3f7a}
+/* гербова печатка Голови/Заступника: якір нульового розміру після підпису, відбиток лягає поверх імені */
+.seal{position:relative;display:inline-block;width:0;height:0;vertical-align:middle}
+.seal img{position:absolute;left:-74px;top:-60px;width:120px;height:120px;max-width:none;opacity:.9;mix-blend-mode:multiply;pointer-events:none;transform:rotate(var(--r,-12deg));z-index:2}
+.kf-visa .seal img{left:-60px;top:-58px;width:96px;height:96px}
+.a4 .seal img{width:132px;height:132px;left:-80px;top:-66px}
 .kf-visa-d{font:11px var(--mono);color:#5a5143}
 .kf-visa-n{font:italic 12.5px "PT Serif",serif}
 .kd-approved{position:relative;display:grid;justify-items:center;gap:2px;margin:26px auto 4px;width:max-content;padding:14px 30px;border:4px double rgba(30,90,50,.8);color:rgba(30,90,50,.9);

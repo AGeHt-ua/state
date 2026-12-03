@@ -30,7 +30,7 @@ function nsDoc(o) {
     ${o.expires ? `<p style="text-indent:0">Строк дії стягнення — до ${fmtDT(o.expires)}. Оскарження Голові СБУ — протягом 24 годин (п. 4.1).</p>` : ""}
     ${ap ? `<p style="text-indent:0"><b>Скарга від ${fmtDT(ap.t)}:</b> ${esc(ap.text)}${ap.decision ? ` — <b>${ap.decision === "cancel" ? "задоволено, стягнення скасовано" : "відхилено"}</b>${ap.by ? ` (${esc(ap.by)})` : ""}` : " — на розгляді"}</p>` : ""}
     <p style="text-indent:0">Стан: <b>${esc(sl)}</b>.</p>
-    <div class="blank-sign"><span>${o.issuer ? esc(o.issuer.rankName) : ""}</span><span class="kf-sign">${o.issuer ? esc(o.issuer.name) : ""}</span></div>
+    <div class="blank-sign"><span>${o.issuer ? esc(o.issuer.rankName) : ""}</span><span class="kf-sign">${o.issuer ? esc(o.issuer.name) : ""}${S.seal(o.issuer)}</span></div>
     <div class="blank-stamp">ЄІС «СОВА»</div></div>`;
 }
 // Справа службового розслідування / перевірки ВВБ — бланк за зразком реєстру ВВБ (PDF і PNG)
@@ -77,10 +77,10 @@ function spDoc(i, kinds) {
     <p style="text-indent:0"><b>Рекомендовані заходи:</b> ${i.recommend ? esc(kinds[i.recommend]) : "без стягнення"}${i.order_id ? ` · застосовано наказом ${no(i.order_id)}` : ""}</p>
     <h4 class="sr-h">6. ПІДПИСИ, РЕЗОЛЮЦІЯ КЕРІВНИЦТВА</h4>
     <table class="sr-t">
-      ${row("Інспектор ВВБ, який проводив розслідування", `${esc(a.rankName || "")} <span class="kf-sign">${esc(a.name || "")}</span><br>Дата завершення: ${i.completed ? fmtDT(i.completed) : "—"}`)}
-      ${row("Начальник Відділу внутрішньої безпеки СБУ", head ? `${esc(head.rankName || "")} <span class="kf-sign">${esc(head.name)}</span><br>Дата погодження: ${fmtDT(head.t)}` : "—")}
+      ${row("Інспектор ВВБ, який проводив розслідування", `${esc(a.rankName || "")} <span class="kf-sign">${esc(a.name || "")}${S.seal(a, !!i.completed)}</span><br>Дата завершення: ${i.completed ? fmtDT(i.completed) : "—"}`)}
+      ${row("Начальник Відділу внутрішньої безпеки СБУ", head ? `${esc(head.rankName || "")} <span class="kf-sign">${esc(head.name)}${S.seal(head)}</span><br>Дата погодження: ${fmtDT(head.t)}` : "—")}
       ${row("Резолюція Голови Служби безпеки штату NG", `${box(res && res.decision === "approve")} ЗАТВЕРДИТИ ВИСНОВОК ТА ЗАСТОСУВАТИ ЗАХОДИ<br>${box(res && res.decision === "return")} ВІДХИЛИТИ / НАПРАВИТИ СПРАВУ НА ДООПРАЦЮВАННЯ ВВБ
-        ${res ? `<br>Коментар: ${v(res.comment) === "—" ? "—" : v(res.comment)}<br>Підпис: <span class="kf-sign">${esc(res.name)}</span> · ${fmtDT(res.t)}` : ""}`)}
+        ${res ? `<br>Коментар: ${v(res.comment) === "—" ? "—" : v(res.comment)}<br>Підпис: <span class="kf-sign">${esc(res.name)}${S.seal(res, res.decision === "approve")}</span> · ${fmtDT(res.t)}` : ""}`)}
     </table>
     <div class="blank-stamp">ЄІС «СОВА»</div></div>`;
 }
