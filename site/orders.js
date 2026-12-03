@@ -70,7 +70,7 @@ function apDoc(o) {
         : `призначити на посаду <b>${esc((o.toRank || "").toLowerCase())}</b>${o.to_dept === "lead" ? (extras(o).length ? ` (${dnames(extras(o), "n")})` : "") : D[o.to_dept] ? ` (${[o.to_dept, ...extras(o)].map((k) => esc(D[k].n)).join(", ")})` : ""}`}.</p>
     ${(o.visas || []).length ? `<div class="small" style="margin-top:8px">Погоджено: ${o.visas.map((v) => esc(v.name)).join(", ")}</div>` : ""}
     <p style="text-indent:0">Відділу кадрів та підготовки персоналу внести зміни до особової справи.</p>
-    <div class="blank-sign"><span>Голова Служби безпеки штату NG</span><span>${signed && o.signedName ? `<span class="kf-sign">${esc(o.signedName)}</span>` : "__________ (підпис)"}</span></div>
+    <div class="blank-sign"><span>Голова Служби безпеки штату NG</span><span>${signed && o.signedName ? `<span class="kf-sign">${esc(o.signedName)}${S.seal({ rank: 15, name: o.signedName })}</span>` : "__________ (підпис)"}</span></div>
     <div class="small" style="margin-top:8px">Проєкт підготував: ${esc(o.byName || "")}${o.status === "rejected" ? ` · ВІДХИЛЕНО${o.note ? ": " + esc(o.note) : ""}` : o.status === "draft" ? " · ПРОЄКТ, не підписано" : ""}</div>
     <div class="blank-stamp">ЄІС «СОВА»</div>
   </div>`;
@@ -208,7 +208,7 @@ const paper = (o, draft) => `<article class="blank ng-doc" ${draft ? "" : `id="n
     <div style="text-align:center;margin:-8px 0 16px">${draft ? new Date().toLocaleDateString("uk-UA") : fmtDT(o.t)}</div>
     <h3 class="ng-title">${esc(o.title || "Назва наказу")}</h3>
     <p class="ng-body">${esc(o.body || "Текст наказу…")}</p>
-    <div class="blank-sign"><span>${esc(o.byRank || S.ME().me.rankName)}</span><span class="kf-sign">${esc(o.byName || S.ME().me.name)}</span></div>
+    <div class="blank-sign"><span>${esc(o.byRank || S.ME().me.rankName)}</span><span class="kf-sign">${esc(o.byName || S.ME().me.name)}${S.seal({ rank: 15, name: o.byName }, !draft)}</span></div>
     <div class="blank-stamp">ЄІС «СОВА»</div>
     ${draft ? "" : `<div class="ng-act no-pdf"><button class="btn sm" data-a="ngpdf" data-id="${o.id}">⬇ PDF</button>${S.docImgBtn("ng", o.id, true)}${o.by_sid === S.ME().me.sid || S.ME().me.rank === 15 ? `<button class="btn sm bad" data-a="ngdel" data-id="${o.id}">↩ Скасувати наказ</button>` : ""}</div>`}
   </article>`;

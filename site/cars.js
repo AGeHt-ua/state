@@ -116,7 +116,7 @@ function cert(c) {
       ${(x.photos || []).length ? row("Додаткові фото", `<div class="car-thumbs">${x.photos.map((f) => pic(f, "sm")).join("")}</div>`) : ""}
     </table>
     ${c.status === "rej" || c.status === "revoked" ? `<div class="rej-note"><b>${c.status === "rej" ? "Причина відмови" : "Причина анулювання"}:</b> ${esc(last.note || "—")}</div>` : ""}
-    <div class="prot-sign"><span>Затвердив: ${a && c.status !== "wait" ? `${esc(a.rankName)} ${esc(a.name)}` : "—"}</span><span class="kf-sign">${a && c.status === "ok" ? esc(a.name) : ""}</span><span>${c.decided ? fmtDT(c.decided) : "очікує рішення"}</span></div>
+    <div class="prot-sign"><span>Затвердив: ${a && c.status !== "wait" ? `${esc(a.rankName)} ${esc(a.name)}` : "—"}</span><span class="kf-sign">${a && c.status === "ok" ? esc(a.name) : ""}${S.seal(a, c.status === "ok")}</span><span>${c.decided ? fmtDT(c.decided) : "очікує рішення"}</span></div>
     ${stamp ? `<div class="prot-stamp ${stamp[1] === "ok" ? "ok" : ""}">${stamp[0]}</div>` : ""}</div>`;
 }
 

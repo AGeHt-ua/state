@@ -69,7 +69,7 @@ function visas(c) {
     const word = v ? { submit: "ПІДГОТУВАВ", ok: k === "prosecutor" ? "ЗАТВЕРДЖЕНО" : "ПОГОДЖЕНО", return: "ПОВЕРНУТО", rej: "ВІДМОВЛЕНО" }[v.action] : skipped ? "—" : c.status === k ? "НА РОЗГЛЯДІ" : "";
     return `<div class="kf-visa ${cls}"><div class="kf-visa-t">${label}</div>
       ${word ? `<div class="kf-visa-s">${word}</div>` : '<div class="kf-visa-e">очікує</div>'}
-      ${v ? `<div class="kf-sign">${esc(v.name)}</div><div class="kf-visa-d">${fmtDT(v.t)}</div>${v.note ? `<div class="kf-visa-n">«${esc(v.note)}»</div>` : ""}` : ""}</div>`;
+      ${v ? `<div class="kf-sign">${esc(v.name)}${S.seal(k === "chief" ? { ...v, rank: 15 } : v, v.action === "ok" && k !== "prosecutor")}</div><div class="kf-visa-d">${fmtDT(v.t)}</div>${v.note ? `<div class="kf-visa-n">«${esc(v.note)}»</div>` : ""}` : ""}</div>`;
   }).join("")}</div>`;
 }
 

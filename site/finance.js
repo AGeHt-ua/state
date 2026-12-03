@@ -24,7 +24,7 @@ function petitionBlank(d, author) {
       <tr class="sum"><td>Разом</td><td class="num">${$$(total)}</td></tr></table></div>
     <p class="fin-row"><b>Офіційний баланс / номер рахунку казни організації:</b> ${esc(x.account || "Казна Служби безпеки штату NG")}</p>
     <p class="fin-oath">Зобов'язуюся використати кошти суворо за призначенням та надати повний звіт про витрати протягом 72 годин.</p>
-    <div class="fin-sign"><span><b>Дата подання:</b> ${day(d.approved || d.updated)}</span><span><b>Особистий підпис:</b> <span class="kf-sign">${esc(a ? a.name : "")}</span></span></div>
+    <div class="fin-sign"><span><b>Дата подання:</b> ${day(d.approved || d.updated)}</span><span><b>Особистий підпис:</b> <span class="kf-sign">${esc(a ? a.name : "")}${S.seal(a, ["approved", "posted", "funded", "denied"].includes(d.status))}</span></span></div>
     ${visa(d)}</div>`;
 }
 
@@ -39,12 +39,12 @@ function reportBlank(d, author) {
     <div class="fin-row"><b>Докази цільового використання:</b>${(x.evidence || []).length ? `<ul>${x.evidence.map((u) => `<li class="mono small">${esc(u)}</li>`).join("")}</ul>` : ""}
       ${(x.files || []).length ? `<div class="small">Файлів-додатків: ${x.files.length} (у ЄІС «Сова»)</div><div class="files">${x.files.map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">📎 Файл ${i + 1}</button>`).join("")}</div>` : ""}
       ${!(x.evidence || []).length && !(x.files || []).length ? " —" : ""}</div>
-    <div class="fin-sign"><span><b>Дата подання:</b> ${day(d.approved || d.updated)}</span><span><b>Особистий підпис:</b> <span class="kf-sign">${esc(a ? a.name : "")}</span></span></div>
+    <div class="fin-sign"><span><b>Дата подання:</b> ${day(d.approved || d.updated)}</span><span><b>Особистий підпис:</b> <span class="kf-sign">${esc(a ? a.name : "")}${S.seal(a, ["approved", "posted", "funded", "denied"].includes(d.status))}</span></span></div>
     ${visa(d)}</div>`;
 }
 
 const visa = (d) => d.approverUser && ["approved", "posted", "funded", "denied"].includes(d.status)
-  ? `<div class="fin-visa"><b>ПОГОДЖЕНО</b><span>${esc(d.approverUser.rankName)}</span><span class="kf-sign">${esc(d.approverUser.name)}</span><span>${fmtDT(d.approved)}</span></div>` : "";
+  ? `<div class="fin-visa"><b>ПОГОДЖЕНО</b><span>${esc(d.approverUser.rankName)}</span><span class="kf-sign">${esc(d.approverUser.name)}${S.seal(d.approverUser)}</span><span>${fmtDT(d.approved)}</span></div>` : "";
 const blank = (d, a) => d.kind === "report" ? reportBlank(d, a) : petitionBlank(d, a);
 
 // текст для відповіді в темі Мінфіну (BB-коди форуму)
