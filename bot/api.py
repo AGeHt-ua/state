@@ -36,7 +36,7 @@ import review
 import overrides as ov
 from core import ACTS, RAP_TYPES, Fail
 from db import db, now_ms
-from roles import DEPTS, OPS_DEPTS, PRESS_ROLE, RANK_ROLES, RANKS, SBU_ROLE, nickname, rank_name
+from roles import DEPTS, OPS_DEPTS, PRESS_ROLE, RANK_ROLES, RANKS, SBU_ROLE, SENIOR_FROM, SENIOR_ROLE, nickname, rank_name
 
 log = logging.getLogger("sova.api")
 routes = web.RouteTableDef()
@@ -558,6 +558,8 @@ async def me_verify(request):
          "ok": bool(depts_in) or u["dept"] in ("academy", "lead")},
         {"t": "Службовий нікнейм" + (f": {m.nick or m.display_name}" if m else ""), "ok": nick_ok, "soft": True},
     ]
+    if u["rank"] >= SENIOR_FROM:  # бот видає сам під час звірки (може з'явитися за кілька секунд)
+        items.insert(4, {"t": "Роль «Старший склад»", "ok": SENIOR_ROLE in roles, "soft": True})
     return web.json_response({"ok": all(i["ok"] for i in items if not i.get("soft")), "items": items, "t": now_ms(),
                               "changed": (u["rank"], u["dept"]) != before, "why": None if a.get("ok") else a.get("why")})
 

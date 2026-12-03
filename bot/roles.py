@@ -5,6 +5,8 @@ SBU_ROLE = 1553695043947077686      # основна роль, обов'язко
 PRESS_ROLE = 1564014095836119140    # Прес-секретар
 CURATOR_ROLE = 1553695044253523997     # Куратор СБУ: прихований нагляд + адмін-панель; на сайті ніде не показується
 PROSECUTOR_ROLE = 1566246794214641714  # Генеральний прокурор: не співробітник СБУ, бачить лише кейс-файли на погодженні
+SENIOR_ROLE = 1565436596516552704      # Старший склад: бот видає автоматично зі звання SENIOR_FROM і вище, знімає при пониженні / звільненні
+SENIOR_FROM = 11                       # 11 Заступник начальника відділу, 12 Начальник відділу, 13 Начальник управління, 14 Заступник Голови, 15 Голова
 
 # Індекс = звання - 1
 RANK_ROLES = [
@@ -133,7 +135,9 @@ def roles_for(rank: int, dept: str) -> set[int]:
         out.add(DEPTS[dept]["role"])
     if dept == "press":
         out.add(PRESS_ROLE)
+    if rank >= SENIOR_FROM:
+        out.add(SENIOR_ROLE)
     return out
 
 
-ALL_SBU_ROLES = {SBU_ROLE, PRESS_ROLE, *RANK_ROLES, *(d["role"] for d in DEPTS.values() if d["role"])}
+ALL_SBU_ROLES = {SBU_ROLE, PRESS_ROLE, SENIOR_ROLE, *RANK_ROLES, *(d["role"] for d in DEPTS.values() if d["role"])}

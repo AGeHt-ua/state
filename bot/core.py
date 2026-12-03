@@ -16,7 +16,7 @@ import overrides as ov
 import review
 import style
 from db import db, now_ms
-from roles import (ALL_SBU_ROLES, CURATOR_ROLE, DEPTS, OPS_DEPTS, PRESS_ROLE, RANK_ROLES, RANKS, SBU_ROLE,
+from roles import (ALL_SBU_ROLES, CURATOR_ROLE, DEPTS, OPS_DEPTS, PRESS_ROLE, RANK_ROLES, RANKS, SBU_ROLE, SENIOR_FROM, SENIOR_ROLE,
                    nickname, rank_name, resolve, roles_for)
 
 log = logging.getLogger("sova")
@@ -309,7 +309,39 @@ async def apply_roles(u: dict, roles: set[int]) -> dict:
                        f"{rank_name(u['rank'])} / {DEPTS.get(u['dept'], {}).get('s', u['dept'])} → {rank_name(a['rank'])} / {DEPTS[a['dept']]['s']}")
         u.update(rank=a["rank"], dept=a["dept"], since=since)
         a["changed"] = True
+    if a["ok"] and a["dept"] not in ("curator", "prosecutor") and u.get("discord_id") and \
+            (a["rank"] >= SENIOR_FROM) != (SENIOR_ROLE in roles):
+        _senior_fix(u, a["rank"] >= SENIOR_FROM)
     return a
+
+
+_senior_tries: dict[int, float] = {}
+
+
+def _senior_fix(u: dict, give: bool):
+    """Роль «Старший склад» має відповідати званню (11+). Звання часто міняють прямо в Discord — тоді бот
+    сам доводить цю роль під час звичайної звірки ролей. Не частіше разу на 10 хв на людину (якщо бракує прав — не спамимо)."""
+    sid = u["sid"]
+    if time.time() - _senior_tries.get(sid, 0) < 600:
+        return
+    _senior_tries[sid] = time.time()
+
+    async def run():
+        try:
+            m = await member_of(u["discord_id"], fresh=True)
+            r = m.guild.get_role(SENIOR_ROLE) if m else None
+            if not r or (r in m.roles) == give:
+                return
+            why = "Сова: старший склад за званням" if give else "Сова: звання нижче старшого складу"
+            await (m.add_roles(r, reason=why) if give else m.remove_roles(r, reason=why))
+            _roles_cache.pop(str(u["discord_id"]), None)
+            log.info("Старший склад: %s %s (№%s)", "видано" if give else "знято", u.get("name"), sid)
+        except discord.Forbidden:
+            log.warning("Немає прав на роль «Старший склад» — роль бота має стояти вище за неї")
+        except Exception as ex:
+            log.warning("Роль «Старший склад» для №%s: %s", sid, ex)
+
+    asyncio.get_running_loop().create_task(run())
 
 
 async def set_nick(u: dict, member: discord.Member | None = None) -> bool:
