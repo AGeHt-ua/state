@@ -74,7 +74,7 @@ function docView(s) {
     ${edit ? '<button class="btn" data-a="bnrecalc">↻ Перерахувати з балів</button><button class="btn" data-a="bnsave">Зберегти зміни</button><button class="btn gold" data-a="bnmove" data-to="sent">Подати куратору</button><button class="btn bad" data-a="bndelete">🗑 Видалити</button>' : ""}
     ${s.status === "sent" ? '<button class="btn" data-a="bnmove" data-to="draft">Повернути на доопрацювання</button>' + (r.finalize ? '<button class="btn ok" data-a="bnmove" data-to="approved">Схвалено куратором</button>' : "") : ""}
     ${s.status === "approved" && r.finalize ? '<button class="btn gold" data-a="bnmove" data-to="paid">Позначити виплаченим</button>' : ""}
-    <button class="btn" data-a="bncopy">⧉ Звіт для куратора</button><button class="btn gold" data-a="bnpdf">⬇ PDF</button>${s.status !== "draft" ? S.docImgBtn("bn", s.id) : ""}</div>
+    <button class="btn" data-a="bncopy">⧉ Звіт для куратора</button><button class="btn" data-a="bntxt" title="Файл для ігрового планшета «Масові премії»: статік;сума;коментар">⬇ Файл для планшета</button><button class="btn gold" data-a="bnpdf">⬇ PDF</button>${s.status !== "draft" ? S.docImgBtn("bn", s.id) : ""}</div>
     ${edit ? `<div class="bn-tag">${S.tagSelect('id="bn-tag"', "")}</div>` : ""}`;
   return bar + `<div class="kd-wrap"><div class="kd bn-doc">
     <div class="kd-grif g-dsk">ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</div>
@@ -141,11 +141,34 @@ Object.assign(S.actions, {
     const s = S.cache.bonus;
     await S.pdfA4(b, S.a4(bnSnapshot(), `ВП-${String(s.id).padStart(4, "0")}`, { bare: true }), `ВП-${String(s.id).padStart(4, "0")}_${s.label}`);
   }),
+  bntxt: () => {
+    const { lines, total } = massTxt(S.cache.bonus);
+    if (!lines.length) return toast("У відомості немає жодної ненульової премії", 1);
+    const s = S.cache.bonus, a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }));
+    a.download = `premii_VP-${String(s.id).padStart(4, "0")}_${s.label.replace(/[^\d.–-]/g, "")}.txt`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`Файл для планшета: ${lines.length} ${lines.length === 1 ? "рядок" : lines.length < 5 ? "рядки" : "рядків"} · разом ${$$(total)}` + (s.status === "draft" ? " · відомість ще не подана" : ""));
+  },
   bncopy: async () => {
     try { await navigator.clipboard.writeText(S.cache.bonus.report); toast("Звіт для куратора скопійовано"); }
     catch (e) { prompt("Скопіюйте звіт:", S.cache.bonus.report); }
   },
 });
+// Рядки для ігрового планшета «Масові премії»: статік;сума;коментар. У чернетці беремо суми з полів бланка (навіть незбережені).
+function massTxt(s) {
+  const typed = {};
+  document.querySelectorAll(".bn-t tr[data-sid]").forEach((tr) => { const i = tr.querySelector("[data-k=amount]"); if (i) typed[tr.dataset.sid] = +i.value || 0; });
+  const note = `Премія за тиждень ${s.label}`;
+  const lines = [];
+  let total = 0;
+  for (const r of s.rows) {
+    const sid = String(r.sid || "").trim(), amt = Math.round(typed[r.sid] ?? r.amount ?? 0);
+    if (!/^\d+$/.test(sid) || amt <= 0) continue;  // без статіка або з нульовою премією — пропускаємо
+    lines.push(`${sid};${amt};${note}`); total += amt;
+  }
+  return { lines, total };
+}
 async function save() {
   const rows = {};
   document.querySelectorAll(".bn-t tr[data-sid]").forEach((tr) => {
