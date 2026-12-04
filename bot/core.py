@@ -474,9 +474,20 @@ def is_admin(u: dict) -> bool:
     return is_curator(u) or (u["rank"] == 15 and u.get("dept") == "lead")
 
 
+def _mgmt_act(actor: dict, a: dict) -> bool | None:
+    """Начальник управління (13) бачить і перевіряє звіти лише відділів свого управління
+    (адмін-панель → «Управління», інакше — за ролями відділів у Discord; з ВКПП — і Академія). Для інших звань — None."""
+    if actor["rank"] != 13:
+        return None
+    import depts  # depts імпортує core — лише тут, не на рівні модуля
+    return bool(a["dept"]) and a["dept"] in depts.mgmt_depts(actor)
+
+
 def can_approve_act(actor: dict, a: dict) -> bool:
     if a["by_sid"] == actor["sid"] or a["status"] != "wait":
         return False
+    if (m := _mgmt_act(actor, a)) is not None:
+        return m
     if actor["rank"] >= ov.P("act_any"):
         return True
     if a["dept"] == "academy":
@@ -488,8 +499,13 @@ def can_approve_act(actor: dict, a: dict) -> bool:
 
 
 def can_view_act(actor: dict, a: dict) -> bool:
-    """Повний звіт бачать автор, керівництво (13+) і керівники підрозділу звіту (ранг 9+ з роллю; Академія — інструктори й ВКПП)."""
-    if a["by_sid"] == actor["sid"] or actor["rank"] >= ov.P("act_any"):
+    """Повний звіт бачать автор, керівництво (14+), начальник управління — своїх відділів,
+    і керівники підрозділу звіту (з роллю відділу; Академія — інструктори й ВКПП)."""
+    if a["by_sid"] == actor["sid"]:
+        return True
+    if (m := _mgmt_act(actor, a)) is not None:
+        return m
+    if actor["rank"] >= ov.P("act_any"):
         return True
     if a["dept"] == "academy":
         return actor["rank"] == 8 or (actor["rank"] >= ov.P("act_dept") and has_dept_role(actor, "vkpp"))
