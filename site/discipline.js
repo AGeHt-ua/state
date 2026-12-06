@@ -242,7 +242,7 @@ function inspView(d, staff) {
     const i = st.insp, x = i.data || {};
     const ta = (id, label, rows) => `<label class="f wide"><span>${label}</span><textarea class="i" id="sp-${id}" ${rows ? `rows="${rows}"` : ""} maxlength="${id === "fabula" ? 30000 : 4000}">${esc(x[id] || "")}</textarea></label>`;
     const tx = (id, label, ph) => `<label class="f"><span>${label}</span><input class="i" id="sp-${id}" value="${esc(x[id] || "")}" placeholder="${ph || ""}"></label>`;
-    const now = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    const now = KYIV.input();
     return `<form class="card" data-f="nsinsp" style="max-width:1000px"><header><h3>${i.id ? `Справа ${esc(spNo(i))}` : "Нова справа ВВБ"}</h3></header>
       <div class="form-grid">
         <h4 class="wide sr-h">1. Реєстраційні відомості</h4>

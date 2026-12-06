@@ -23,11 +23,7 @@ log = logging.getLogger("sova")
 bot: discord.Client | None = None
 DAY = 86_400_000
 
-try:
-    from zoneinfo import ZoneInfo
-    TZ = ZoneInfo("Europe/Kyiv")
-except Exception:  # немає tzdata — рахуємо в UTC
-    TZ = None
+from kyivtz import TZ  # Київ завжди (і без tzdata на хостингу)
 
 # ---------------------------------------------------------------- довідники
 ACTS = {  # id: (назва, бали, відділи або "all"/"instr", потрібні статті)
@@ -116,9 +112,9 @@ def serialized(kind: str, pos: int = 1):
 
 
 def week_start(offset: int = 0) -> int:
-    now = datetime.now(TZ) if TZ else datetime.now(timezone.utc)
-    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-    return int(monday.timestamp() * 1000) - offset * 7 * DAY
+    now = datetime.now(TZ)
+    d = now.date() - timedelta(days=now.weekday() + 7 * offset)  # київський понеділок, 00:00 (з урахуванням переходу на літній час)
+    return int(datetime(d.year, d.month, d.day, tzinfo=TZ).timestamp() * 1000)
 
 
 def has_role(u: dict, role_id: int) -> bool:

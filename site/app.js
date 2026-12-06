@@ -34,7 +34,7 @@ const seal = (p, on = true) => {
 const fmtDT = (t) => t ? new Date(t).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 // посилання з даних користувачів — лише веб-адреси (javascript: та інше стало б шкідливою кнопкою)
 const safeUrl = (u) => /^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "";
-const localInput = (t) => new Date(t - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+const localInput = (t) => KYIV.input(t);
 const tab = (k, d) => UI.tabs[k] || d;
 const deptTag = (d) => META && META.depts[d] ? `<span class="dtag" style="--c:${META.depts[d].color}">${esc(META.depts[d].s)}</span>` : "";
 const who = (u) => u ? `${esc(u.name)} <span class="muted small">№${u.sid}</span>` : "—";
@@ -345,7 +345,7 @@ async function vHome() {
     pend.hr && ["hr", "hr/cand", "Кадрові справи", pend.hr],
     pend.callsign && ["home", "", "Позивні на затвердження", pend.callsign],
   ].filter(Boolean);
-  const hour = new Date().getHours(), greet = hour < 5 ? "Доброї ночі" : hour < 12 ? "Доброго ранку" : hour < 18 ? "Доброго дня" : "Доброго вечора";
+  const hour = KYIV.parts().h, greet = hour < 5 ? "Доброї ночі" : hour < 12 ? "Доброго ранку" : hour < 18 ? "Доброго дня" : "Доброго вечора";
   const today = new Date().toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" });
   const pct = Math.min(100, Math.round(ME.points / goal * 100));
   window.SOVA.cache.acts = { ...(window.SOVA.cache.acts || {}), ...Object.fromEntries(acts.map((a) => [a.id, a])) };
@@ -758,7 +758,7 @@ async function vRap() {
 const RAP_ARC_ST = [["done", "Усі розглянуті"], ["ok", "Погоджені"], ["rej", "Відмовлені"], ["cancel", "Відкликані"], ["all", "Усі, разом із тими, що на розгляді"]];
 async function rapArchive() {
   const f = UI.rapArc || (UI.rapArc = { st: "done", type: "", dept: "", from: "", to: "" });
-  const day = (iso, end) => { const t = iso ? new Date(iso + (end ? "T23:59:59.999" : "T00:00:00")).getTime() : NaN; return isNaN(t) ? "" : String(t); };
+  const day = (iso, end) => { const t = iso ? KYIV.parse(iso + (end ? "T23:59:59.999" : "T00:00:00")) : NaN; return isNaN(t) ? "" : String(t); };
   const qs = new URLSearchParams({ scope: "archive", st: f.st, type: f.type, dept: f.dept, from: day(f.from), to: day(f.to, 1) });
   const list = await call("/api/raps?" + qs);
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
@@ -792,7 +792,7 @@ function rapForm() {
     body = pc ? `<div class="promo"><span class="from">${esc(ME.me.rankName)}</span><i></i><span class="to">${esc(pc.name)}</span></div><ul class="checklist">${pc.items.map((i) => `<li class="${i.ok ? "" : i.soft ? "soft" : "no"}">${esc(i.t)}</li>`).join("")}</ul>
       <p class="muted small" style="margin:0">До рапорту автоматично додаються бали на поточному званні й перелік підтверджених звітів. Надлишок балів перейде на наступне звання. Після погодження бот змінить роль звання в Discord.</p>` : '<p class="muted">Найвище звання.</p>';
   } else if (t === "vac") {
-    body = `<div class="form-grid"><label class="f"><span>З дати</span><input class="i" type="date" id="r-from" value="${new Date().toISOString().slice(0, 10)}"></label>
+    body = `<div class="form-grid"><label class="f"><span>З дати</span><input class="i" type="date" id="r-from" value="${KYIV.date()}"></label>
       <label class="f"><span>Кількість діб (до 7, ст. 19 ТК)</span><input class="i" type="number" id="r-days" min="1" max="7" value="3"></label>
       <label class="f wide"><span>Причина</span><input class="i" id="r-reason"></label></div>
       <p class="note">На час відпустки здати посвідчення, табельну зброю та спецзасоби.</p>`;
@@ -805,7 +805,7 @@ function rapForm() {
       <p class="note">Погодження: Начальник академії → начальник обраного відділу. Після погодження бот видасть роль відділу.</p>`;
   } else if (t === "refund") {
     body = `<div class="form-grid"><label class="f"><span>Сума, $</span><input class="i mono" type="number" id="r-amount" min="1" step="1" placeholder="напр. 15000"></label>
-      <label class="f"><span>Коли витрачено</span><input class="i" type="date" id="r-spent" value="${new Date().toISOString().slice(0, 10)}"></label>
+      <label class="f"><span>Коли витрачено</span><input class="i" type="date" id="r-spent" value="${KYIV.date()}"></label>
       <label class="f wide"><span>На що витрачено (службова потреба)</span><textarea class="i" id="r-reason" placeholder="напр. заправка службового авто під час операції, ремонт після погоні, купівля спецзасобів…"></textarea></label></div>
       <p class="note">Докази витрат обов'язкові: скріни чеків, банківських переказів або відео. Розглядає Голова СБУ або Заступник.</p>`;
   } else if (t === "transfer") {
@@ -1444,7 +1444,7 @@ const F = {
     try {
       const files = await uploadFiles($("#a-files"));
       const r = await call("/api/acts", { json: {
-        type: $("#a-type").value, t: new Date($("#a-t").value).getTime() || Date.now(), qty: +$("#a-qty").value || 1, custom: $("#a-custom") ? $("#a-custom").value.trim() : "",
+        type: $("#a-type").value, t: KYIV.parse($("#a-t").value) || Date.now(), qty: +$("#a-qty").value || 1, custom: $("#a-custom") ? $("#a-custom").value.trim() : "",
         arts: $("#a-arts").value.split(/[,;\s]+/).filter(Boolean), subj: $("#a-subj").value, evidence: $("#a-ev").value.trim(), files, note: $("#a-note").value,
         tag: $("#a-tag") ? $("#a-tag").value : "",
       } });

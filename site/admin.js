@@ -113,7 +113,7 @@ function permsView(d) {
 }
 
 function cfgView(c) {
-  const v = c.values, b = c.banner, dd = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : "";
+  const v = c.values, b = c.banner, dd = (ms) => ms ? KYIV.date(ms) : "";
   const DAYS = ["понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя"];
   const num = (f) => f.key === "dept_report_day" ? `<select class="i" name="${f.key}">${DAYS.map((n, i) => `<option value="${i}" ${v[f.key] === i ? "selected" : ""}>${n}</option>`).join("")}</select>`
     : `<input class="i mono" type="number" name="${f.key}" min="${f.min}" max="${f.max}" value="${v[f.key]}">`;
@@ -286,7 +286,7 @@ S.forms.admcfg = (f) => run(f.querySelector("[type=submit]"), async () => {
   const body = { modules: {}, dept_report_on: f.dept_report_on.checked };
   for (const el of f.querySelectorAll("input[type=number], select[name]")) if (!el.name.startsWith("b-")) body[el.name] = el.value;
   for (const el of f.querySelectorAll("input[name^=m-]")) body.modules[el.name.slice(2)] = el.checked;
-  const until = f["b-until"].value ? new Date(f["b-until"].value + "T23:59:59").getTime() + 1000 : 0;
+  const until = f["b-until"].value ? KYIV.parse(f["b-until"].value + "T23:59:59") + 1000 : 0;
   body.banner = { text: f["b-text"].value, tone: f["b-tone"].value, until };
   st.cfg = await call("/api/admin/cfg", { json: body });
   toast("Налаштування збережено — діють одразу"); await S.refreshMe(); S.render();

@@ -10,11 +10,7 @@ import discord
 
 import config
 
-try:
-    from zoneinfo import ZoneInfo
-    TZ = ZoneInfo("Europe/Kyiv")
-except Exception:
-    TZ = timezone.utc
+from kyivtz import TZ
 
 LOGO = config.SITE_URL.rstrip("/") + "/site/sbu-logo.webp"
 AUTHOR = "Служба безпеки штату NG · ЄІС «Сова»"
