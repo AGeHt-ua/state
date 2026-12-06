@@ -8,6 +8,8 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 
+from kyivtz import TZ
+
 import discord
 
 import config
@@ -20,7 +22,7 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 
 
 async def make_backup(reason: str) -> tuple[str, int]:
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M")
+    stamp = datetime.now(TZ).strftime("%Y-%m-%d_%H-%M")
     raw = config.BACKUP_DIR / f"sova-{stamp}.db"
     if raw.exists():
         raw.unlink()

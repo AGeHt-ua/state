@@ -10,6 +10,7 @@ import discord
 
 import cases as cases_mod  # відділи, що ведуть кейс-файли
 import core
+import kyivtz
 import review
 import style
 import overrides as ov
@@ -89,8 +90,8 @@ async def week_data(d: str) -> dict:
     week = [a for a in acts if a["t"] >= ws]
     days = []
     for i in range(6, -1, -1):
-        start = (now // DAY - i) * DAY
-        day = [a for a in acts if start <= a["t"] < start + DAY]
+        start, end = kyivtz.day_start(now, i), kyivtz.day_start(now, i - 1)  # доба за Києвом, не за UTC
+        day = [a for a in acts if start <= a["t"] < end]
         days.append({"t": start, "pts": sum(pts(a) for a in day if a["status"] == "ok"), "n": len(day)})
     types = Counter(a["type"] for a in week)
     pending_acts = await db.all("SELECT id, by_sid, type, custom, t FROM acts WHERE dept=? AND status='wait' ORDER BY t", d)

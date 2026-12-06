@@ -6,8 +6,8 @@ const { esc, call, toast, fmtDT } = S;
 const st = { id: null, edit: null, doc: null, meta: null, q: "" };
 const CHIP = { draft: "mute", signed: "ok", void: "bad" };
 const pad = (n) => String(n).padStart(2, "0");
-const dt = (t) => { const d = new Date(t || Date.now()); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const local = (t) => { const d = new Date(t || Date.now()); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dt = (t) => { const d = KYIV.parts(t || Date.now()); return `${pad(d.d)}.${pad(d.m)}.${d.y} ${pad(d.h)}:${pad(d.mi)}`; };
+const local = (t) => KYIV.input(t || Date.now());
 // статті з ПК / КК штату NG, на які спираються підказки
 const SECURITY = ["111", "113", "258"];                                   // ст. 15 ч.5 п.2 «в» ПК — обов'язковий виклик прокурора
 const NO_BAIL = ["109", "110", "111", "113", "115", "119", "121", "122", "258", "260", "263", "309", "328", "342", "348"];  // ст. 16.1 ПК
@@ -154,7 +154,7 @@ const read = () => {
   const x = st.edit.data;
   document.querySelectorAll("[data-px]").forEach((el) => {
     const k = el.dataset.px;
-    x[k] = el.type === "checkbox" ? el.checked : k === "when" ? (el.value ? new Date(el.value).getTime() : Date.now())
+    x[k] = el.type === "checkbox" ? el.checked : k === "when" ? (el.value ? KYIV.parse(el.value) || Date.now() : Date.now())
       : k === "arts" ? el.value.split(/[,;\s]+/).map((s) => s.replace(/^ст\.?/i, "").trim()).filter(Boolean) : el.value;
   });
   document.querySelectorAll("[data-pi]").forEach((el) => { x.items[+el.dataset.pi][el.dataset.k] = el.value; });

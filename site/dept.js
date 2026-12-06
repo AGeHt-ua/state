@@ -27,7 +27,7 @@ function chart(days) {
       const h = Math.max(2, (d.pts / max) * (H - 16)), x = i * (bw + gap), today = i === 6;
       return `<g><rect x="${x}" y="${H - h}" width="${bw}" height="${h}" class="${today ? "today" : ""}" style="animation-delay:${i * 60}ms"><title>${d.pts} балів · ${d.n} звітів</title></rect>
         <text x="${x + bw / 2}" y="${H - h - 6}" class="v">${d.pts || ""}</text>
-        <text x="${x + bw / 2}" y="${H + 18}" class="d">${DOW[new Date(d.t).getDay()]}</text>
+        <text x="${x + bw / 2}" y="${H + 18}" class="d">${DOW[KYIV.parts(d.t).dow]}</text>
         <text x="${x + bw / 2}" y="${H + 31}" class="n">${d.n} зв.</text></g>`;
     }).join("")}
   </svg>`;
