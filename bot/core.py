@@ -1480,6 +1480,19 @@ async def badge_holder(sid: int, discord_id: str) -> tuple[str, dict | None]:
     return ("busy" if holder else "orphan"), row
 
 
+def card_roles(card: dict) -> tuple[int, ...]:
+    """Ролі СБУ за карткою (звання, відділ, старший склад) — для тієї самої людини на новому Discord-акаунті."""
+    if card.get("dept") in ("curator", "prosecutor") or not 1 <= int(card.get("rank") or 0) <= len(RANK_ROLES):
+        return ()
+    return tuple(roles_for(int(card["rank"]), card["dept"]))
+
+
+async def relinked_here(sid: int, discord_id: str) -> bool:
+    """Картку з цим жетоном перепривʼязали саме до цього Discord (тоді ролі з картки можна відновити)."""
+    row = await db.one("SELECT details FROM audit WHERE target=? AND action='Перепривʼязано Discord' ORDER BY id DESC LIMIT 1", sid)
+    return bool(row and str(row["details"] or "").rstrip().endswith(str(discord_id)))
+
+
 async def request_access(member: discord.Member, sid: int, name: str) -> int:
     """Людина подає заявку кнопкою «Отримати допуск»; заявка йде на підтвердження в канал заявок."""
     own = await db.one("SELECT sid FROM users WHERE discord_id=? AND status NOT IN ('removed','dismissed')", str(member.id))
@@ -1514,6 +1527,8 @@ async def access_status(member: discord.Member) -> dict:
         roles = {r.id for r in member.roles}
         cand = await approved_candidate(u["sid"])
         want = set(config.JOIN_ROLES) | ({RANK_ROLES[0]} if cand and not roles & set(RANK_ROLES) else set())
+        if not roles & set(RANK_ROLES) and await relinked_here(u["sid"], str(member.id)):
+            want |= set(card_roles(u))  # картку перепривʼязали, а ролі на новому акаунті не видались — відновлюємо з картки
         if u["dept"] in ("prosecutor", "curator"):
             want = set()
         give = [r for r in (member.guild.get_role(rid) for rid in want - roles) if r]
@@ -1641,9 +1656,12 @@ async def decide_access(req_id: int, reviewer: discord.Member, decision: str) ->
                 if existing:  # допуск уже є, але без звання — заявка на зарахування: лише видаємо ролі
                     await enroll_roles(member, existing, reviewer)
                 else:
-                    relink = (await badge_holder(req["sid"], str(member.id)))[0] == "orphan"  # стара картка — звання з неї, «Стажер» не додаємо
-                    _, pw = await register(member, req["sid"], req["name"], reviewer,
-                                           extra_roles=(RANK_ROLES[0],) if (cand or no_rank) and not relink else ())
+                    state, holder = await badge_holder(req["sid"], str(member.id))
+                    if state == "orphan":  # та сама людина на новому акаунті — ролі (звання, відділ) з її картки
+                        extra = card_roles(holder) if no_rank else ()
+                    else:
+                        extra = (RANK_ROLES[0],) if cand or no_rank else ()
+                    _, pw = await register(member, req["sid"], req["name"], reviewer, extra_roles=extra)
                 if cand:
                     await db.run("UPDATE candidates SET discord_id=? WHERE id=?", str(member.id), cand)
             except Fail as e:
@@ -1676,8 +1694,17 @@ async def decide_access(req_id: int, reviewer: discord.Member, decision: str) ->
             sent = True
         except discord.Forbidden:
             pass
+        warn = ""
+        try:  # чи пустить сайт насправді (ролі могли не видатись — напр. роль бота нижча за ролі СБУ)
+            fresh = await member_of(member.id, fresh=True)
+            chk = resolve({r.id for r in fresh.roles}) if fresh else {"ok": False, "why": "людини немає на сервері"}
+            if not chk["ok"]:
+                warn = (f"\n⚠️ Вхід на сайт поки закрито: {chk['why']}. Видайте ролі вручну в Discord "
+                        "(або перевірте, що роль бота стоїть вище за ролі СБУ) — людина зможе увійти одразу.")
+        except Exception as ex:
+            log.warning("Перевірка ролей після допуску №%s: %s", req["sid"], ex)
         return ("Допуск видано, код доступу надіслано в особисті." if sent else
-                "Допуск видано, але особисті повідомлення закриті. Нехай людина натисне «Відновити код доступу» в панелі.")
+                "Допуск видано, але особисті повідомлення закриті. Нехай людина натисне «Відновити код доступу» в панелі.") + warn
     if member:
         try:
             await member.send(embed=rejection_embed(req["name"], note))
