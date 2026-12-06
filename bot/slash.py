@@ -1,4 +1,7 @@
 """Слеш-команди «Сови» в Discord."""
+import functools
+import logging
+
 import discord
 from discord import app_commands
 
@@ -19,6 +22,40 @@ async def head_only(interaction: discord.Interaction) -> dict:
         raise Fail("Команда доступна лише Голові СБУ.")
     u = await db.one("SELECT * FROM users WHERE discord_id=?", str(interaction.user.id))
     return u or {"sid": 0, "name": interaction.user.display_name, "rank": 15, "dept": "lead"}
+
+
+log = logging.getLogger("sova")
+OOPS = ("Не вдалося виконати дію через технічну помилку — її вже записано в журнал бота. Спробуйте ще раз за хвилину; "
+        "якщо повториться — напишіть ВКПП або керівництву.")
+
+
+async def _say(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None):
+    """Відповісти приватно, хоч би на якому етапі була взаємодія (і не впасти, якщо Discord уже не приймає відповідь)."""
+    kw = {"ephemeral": True, **({"view": view} if view else {})}
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, **kw)
+        else:
+            await interaction.response.send_message(text, **kw)
+    except discord.HTTPException:
+        log.warning("Не вдалося відповісти на взаємодію %s", getattr(interaction, "id", "?"))
+
+
+def safe(fn):
+    """Кнопки й форми допуску не «падають»: Fail — текст людині, будь-яка інша помилка — повідомлення + журнал."""
+    @functools.wraps(fn)
+    async def wrapper(*args, **kw):
+        it = next((a for a in args if isinstance(a, discord.Interaction)), None)
+        try:
+            return await fn(*args, **kw)
+        except Fail as e:
+            if it:
+                await _say(it, str(e))
+        except Exception:
+            log.exception("Помилка в %s", fn.__qualname__)
+            if it:
+                await _say(it, OOPS)
+    return wrapper
 
 
 async def reply_error(interaction: discord.Interaction, e: Fail):
@@ -181,16 +218,16 @@ async def guild_member(interaction: discord.Interaction) -> discord.Member | Non
     return await core.member_of(interaction.user.id)
 
 
+@safe
 async def do_reset(interaction: discord.Interaction):
-    try:
-        member = await guild_member(interaction)
-        if not member:
-            raise Fail("Спершу приєднайтеся до сервера «Служба Безпеки NG».")
-        u, pw = await core.reset_own_password(member)
-        await interaction.response.send_message(embed=credentials_card(u, pw, resolve({r.id for r in member.roles})),
-                                                view=style.site_view(), ephemeral=True)
-    except Fail as e:
-        await interaction.response.send_message(str(e), ephemeral=True)
+    # Discord чекає відповідь лише 3 с — спершу «обробляю», потім код (база й Discord бувають повільними)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    member = await guild_member(interaction)
+    if not member:
+        raise Fail("Спершу приєднайтеся до сервера «Служба Безпеки NG».")
+    u, pw = await core.reset_own_password(member)  # немає допуску → Fail із причиною й порадою (відповість @safe)
+    await interaction.followup.send(embed=credentials_card(u, pw, resolve({r.id for r in member.roles})),
+                                    view=style.site_view(), ephemeral=True)
 
 
 class RegisterModal(discord.ui.Modal, title="Оформлення допуску до ЄІС «Сова»"):
@@ -201,6 +238,7 @@ class RegisterModal(discord.ui.Modal, title="Оформлення допуску
         super().__init__()
         self.member = member
 
+    @safe
     async def on_submit(self, interaction: discord.Interaction):
         raw = str(self.sid.value).strip()
         if not raw.isdigit():
@@ -263,6 +301,7 @@ class EnrollView(discord.ui.View):
         super().__init__(timeout=600)
 
     @discord.ui.button(label="Подати заявку на зарахування", style=discord.ButtonStyle.success, emoji="📨")
+    @safe
     async def enroll(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             member = await guild_member(interaction)
@@ -314,6 +353,7 @@ class RegisterView(discord.ui.View):
 
 
 # дії кнопок панелі допуску (спільні для старої панелі й нової, на картках)
+@safe
 async def act_register(interaction: discord.Interaction):
     member = await guild_member(interaction)
     if not member:
@@ -324,6 +364,7 @@ async def act_register(interaction: discord.Interaction):
     await interaction.response.send_modal(RegisterModal(member))
 
 
+@safe
 async def act_check(interaction: discord.Interaction):
     member = await guild_member(interaction)
     if not member:
@@ -335,8 +376,13 @@ async def act_check(interaction: discord.Interaction):
         return await interaction.followup.send(str(e), ephemeral=True)
     view = EnrollView() if s["state"] == "account" and s.get("norank") else ResetView() if s["state"] == "account" else None
     await interaction.followup.send(embed=status_embed(s), ephemeral=True, **({"view": view} if view else {}))
+    if s["state"] == "none":  # немає ні допуску, ні заявки — підказати, що саме заважає (напр. жетон на старому Discord)
+        hint = await core.no_account_reason(member)
+        if not hint.startswith("Допуск ще не оформлено"):
+            await interaction.followup.send(hint, ephemeral=True)
 
 
+@safe
 async def act_rename(interaction: discord.Interaction):
     member = await guild_member(interaction)
     u = await db.one("SELECT * FROM users WHERE discord_id=? AND status NOT IN ('removed','dismissed')", str(member.id)) if member else None
@@ -353,6 +399,7 @@ class NameModal(discord.ui.Modal, title="Зміна персональних д�
         self.member = member
         self.name.default = current
 
+    @safe
     async def on_submit(self, interaction: discord.Interaction):
         try:
             u = await core.change_name(self.member, str(self.name.value).strip())

@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import logging
 import secrets
 import time
@@ -1458,18 +1459,42 @@ def rejection_embed(name: str, note: str = "") -> discord.Embed:
 
 
 # ---------------------------------------------------------------- самостійна реєстрація
+BADGE_BUSY = ("Номер жетона №{sid} закріплено за іншим учасником сервера ({name}). Якщо це ваш старий Discord-акаунт — "
+              "попросіть ВКПП або керівництво відв'язати його в адмін-панелі «Сови» (⛓), після чого подайте заявку знову.")
+
+
+async def badge_holder(sid: int, discord_id: str) -> tuple[str, dict | None]:
+    """Чия чинна картка з цим жетоном: free — немає; mine — цього ж Discord; orphan — картка без Discord
+    або її Discord уже не на сервері (людина змінила акаунт / відв'язали) — можна перепривʼязати; busy — інший учасник сервера."""
+    row = await db.one("SELECT * FROM users WHERE sid=? AND status NOT IN ('removed','dismissed')", sid)
+    if not row:
+        return "free", None
+    if row["discord_id"] and str(row["discord_id"]) == str(discord_id):
+        return "mine", row
+    if not row["discord_id"]:
+        return "orphan", row
+    try:
+        holder = await member_of(row["discord_id"])
+    except (ValueError, TypeError):
+        holder = None
+    return ("busy" if holder else "orphan"), row
+
+
 async def request_access(member: discord.Member, sid: int, name: str) -> int:
     """Людина подає заявку кнопкою «Отримати допуск»; заявка йде на підтвердження в канал заявок."""
     own = await db.one("SELECT sid FROM users WHERE discord_id=? AND status NOT IN ('removed','dismissed')", str(member.id))
     if own:
         raise Fail(f"Допуск уже оформлено на жетон №{own['sid']}. Загубили код доступу — натисніть «Відновити код доступу».")
-    if await db.one("SELECT sid FROM users WHERE sid=? AND status NOT IN ('removed','dismissed') AND (discord_id IS NULL OR discord_id!=?)", sid, str(member.id)):
-        raise Fail("На цей номер жетона вже оформлено допуск іншій особі. Якщо це ваш номер — зверніться до керівництва.")
+    state, holder = await badge_holder(sid, str(member.id))
+    if state == "busy":
+        raise Fail(BADGE_BUSY.format(sid=sid, name=holder["name"]))
     if await db.one("SELECT id FROM access_requests WHERE status='wait' AND (discord_id=? OR sid=?)", str(member.id), sid):
         raise Fail("Заявку вже подано й вона очікує підтвердження. Код доступу надійде в особисті повідомлення.")
     rid = await db.run("INSERT INTO access_requests(discord_id,sid,name,t) VALUES(?,?,?,?)", str(member.id), sid, name[:60], now_ms())
     req = await db.one("SELECT * FROM access_requests WHERE id=?", rid)
     req["cand_id"] = await approved_candidate(sid)
+    if state == "orphan":
+        req["relink"] = holder["name"]
     ch = await channel("access")
     if ch:
         msg = await ch.send(embed=access_embed(req, member), **mention("access"))
@@ -1550,6 +1575,9 @@ def access_embed(req: dict, member: discord.Member | None) -> discord.Embed:
                               "green" if a["ok"] else "gray"))
         age = (discord.utils.utcnow() - member.created_at).days
         lines.append(style.kv("АКАУНТ DISCORD", f"{age} дн." + ("  ⚠ новий" if age < 14 else ""), "red" if age < 14 else "white"))
+    if req.get("relink"):
+        lines.append(style.kv("ЖЕТОН", f"картка «{req['relink']}» без чинного Discord", "gold", True))
+        lines.append(style.kv("", "підтвердження перепривʼяже її сюди", "gold"))
     if req.get("cand_id"):
         lines.append(style.kv("АНКЕТА", f"АНК-{req['cand_id']:04d} · погоджено ВВБ і ВКПП", "green", True))
     lines += [style.kv("ПОДАНО", style.when(req["t"]), "gray"), style.rule()]
@@ -1613,7 +1641,9 @@ async def decide_access(req_id: int, reviewer: discord.Member, decision: str) ->
                 if existing:  # допуск уже є, але без звання — заявка на зарахування: лише видаємо ролі
                     await enroll_roles(member, existing, reviewer)
                 else:
-                    _, pw = await register(member, req["sid"], req["name"], reviewer, extra_roles=(RANK_ROLES[0],) if cand or no_rank else ())
+                    relink = (await badge_holder(req["sid"], str(member.id)))[0] == "orphan"  # стара картка — звання з неї, «Стажер» не додаємо
+                    _, pw = await register(member, req["sid"], req["name"], reviewer,
+                                           extra_roles=(RANK_ROLES[0],) if (cand or no_rank) and not relink else ())
                 if cand:
                     await db.run("UPDATE candidates SET discord_id=? WHERE id=?", str(member.id), cand)
             except Fail as e:
@@ -1721,8 +1751,9 @@ async def register(member: discord.Member, sid: int, name: str, reviewer: discor
     old = await db.one("SELECT sid, status FROM users WHERE discord_id=?", str(member.id))
     if old and old["status"] not in ("dismissed", "removed"):
         raise Fail("Цій людині допуск уже оформлено.")
-    if await db.one("SELECT sid FROM users WHERE sid=? AND status NOT IN ('removed','dismissed')", sid):
-        raise Fail("На цей номер жетона вже оформлено допуск іншій особі.")
+    state, holder = await badge_holder(sid, str(member.id))
+    if state == "busy":
+        raise Fail(BADGE_BUSY.format(sid=sid, name=holder["name"]))
     if old and old["sid"] != sid:  # звільнений повертається з іншим жетоном — стара картка лишається в архіві
         await db.run("UPDATE users SET discord_id=NULL WHERE sid=?", old["sid"])
     give = [r for r in (member.guild.get_role(rid) for rid in (*config.JOIN_ROLES, *extra_roles)) if r and r not in member.roles]
@@ -1739,7 +1770,15 @@ async def register(member: discord.Member, sid: int, name: str, reviewer: discor
     rank, dept = (a["rank"], a["dept"]) if a["ok"] else (1, "academy")
     pw = new_password()
     t = now_ms()
-    if await db.one("SELECT sid FROM users WHERE sid=? AND status IN ('removed','dismissed')", sid):  # повернувся — той самий жетон, оновлена картка
+    if state == "orphan":  # та сама людина з новим / відв'язаним Discord: картка й історія лишаються, змінюється прив'язка й код
+        if not a["ok"]:
+            rank, dept = holder["rank"], holder["dept"]
+        await db.run("UPDATE users SET name=?, discord_id=?, pw_hash=?, pw_set=?, rank=?, dept=? WHERE sid=?",
+                     name[:60], str(member.id), hash_password(pw), t, rank, dept, sid)
+        await db.run("DELETE FROM sessions WHERE sid=?", sid)
+        _roles_cache.pop(str(holder.get("discord_id")), None)
+        await db.audit(0, "Перепривʼязано Discord", sid, f"{holder.get('discord_id') or 'без Discord'} → {member.id}")
+    elif await db.one("SELECT sid FROM users WHERE sid=? AND status IN ('removed','dismissed')", sid):  # повернувся — той самий жетон, оновлена картка
         await db.run("UPDATE users SET name=?, discord_id=?, pw_hash=?, pw_set=?, rank=?, dept=?, since=?, status='active', blocked=0, callsign=NULL WHERE sid=?",
                      name[:60], str(member.id), hash_password(pw), t, rank, dept, t, sid)
     else:
@@ -1770,14 +1809,41 @@ async def change_name(member: discord.Member, name: str) -> dict:
 
 
 async def reset_own_password(member: discord.Member) -> tuple[dict, str]:
-    u = await db.one("SELECT * FROM users WHERE discord_id=?", str(member.id))
+    u = await db.one("SELECT * FROM users WHERE discord_id=? AND status NOT IN ('removed','dismissed')", str(member.id))
     if not u:
-        raise Fail("Допуск ще не оформлено. Натисніть «Отримати допуск».")
+        raise Fail(await no_account_reason(member))
     pw = new_password()
     await db.run("UPDATE users SET pw_hash=?, pw_set=? WHERE sid=?", hash_password(pw), now_ms(), u["sid"])
     await db.run("DELETE FROM sessions WHERE sid=?", u["sid"])
     await db.audit(0, "Новий код доступу", u["sid"], "самостійно через Discord, попередні входи завершено")
     return u, pw
+
+
+async def no_account_reason(member: discord.Member) -> str:
+    """Чому за цим Discord немає чинного допуску — і що саме робити далі (щоб людина не ходила по колу)."""
+    did = str(member.id)
+    req = await db.one("SELECT * FROM access_requests WHERE discord_id=? ORDER BY id DESC LIMIT 1", did)
+    if req and req["status"] == "wait":
+        return (f"Заявку {style.doc_no('ЗД', req['id'])} (жетон №{req['sid']}) ще розглядає ВКПП — код надійде в особисті одразу після "
+                "підтвердження. «Перевірити допуск» покаже статус і нагадає ВКПП.")
+    gone = await db.one("SELECT sid, status FROM users WHERE discord_id=?", did)
+    if gone:
+        why = "звільнення" if gone["status"] == "dismissed" else "вихід із сервера чи зняття ролей"
+        return f"Допуск на жетон №{gone['sid']} анульовано ({why}). Натисніть «Отримати допуск» — картку з тим самим жетоном буде відновлено."
+    sid = None
+    if req:
+        sid = req["sid"]
+    else:  # жетон із нікнейму «… | 12345»
+        m = re.search(r"(\d{3,8})\s*$", member.display_name or "")
+        sid = int(m.group(1)) if m else None
+    if sid:
+        state, holder = await badge_holder(sid, did)
+        if state == "orphan":
+            return (f"Картка з жетоном №{sid} прив'язана до іншого (старого або відв'язаного) Discord-акаунта. Натисніть «Отримати допуск» "
+                    "і вкажіть цей самий жетон — після підтвердження ВКПП картку буде перепривʼязано до цього акаунта, історія збережеться.")
+        if state == "busy":
+            return BADGE_BUSY.format(sid=sid, name=holder["name"])
+    return "Допуск ще не оформлено. Натисніть «Отримати допуск» і вкажіть номер жетона та ім'я персонажа."
 
 
 async def member_left(member: discord.Member):
