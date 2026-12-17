@@ -12,6 +12,7 @@ import hmac
 import io
 import json
 import secrets
+from urllib.parse import quote
 from collections import Counter
 from datetime import datetime
 
@@ -25,6 +26,7 @@ from roles import DEPTS, OPS_DEPTS, rank_name
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.hyperlink import Hyperlink
@@ -95,9 +97,27 @@ def header(ws, row: int, names: list[str], fill: str = HEAD):
     ws.row_dimensions[row].height = 34
 
 
+class F(str):
+    """Справжня формула. Будь-який інший текст, що починається з «=», пишеться як текст (захист від формул в іменах і описах)."""
+
+
+def clean(v):
+    """Текст від користувачів: без керуючих символів (через них файл не відкриється) і не довший за межу клітинки Excel."""
+    if isinstance(v, str) and not isinstance(v, F):
+        v = ILLEGAL_CHARACTERS_RE.sub("", v)[:32000]
+    return v
+
+
+def put(ws, row: int, col: int, v):
+    c = ws.cell(row, col, clean(v))
+    if isinstance(v, str) and not isinstance(v, F) and c.data_type == "f":
+        c.data_type = "s"
+    return c
+
+
 def cells(ws, row: int, values: list, fill: str | None = None):
     for i, v in enumerate(values, 1):
-        c = ws.cell(row, i, v)
+        c = put(ws, row, i, v)
         c.border, c.font = BOX, Font(name=FONT, size=10, color=INK)
         c.alignment = RIGHT if isinstance(v, (int, float)) and not isinstance(v, bool) else WRAP
         if fill:
@@ -120,6 +140,11 @@ def button(cell, kind: str, text: str):
 
 def link(cell, url: str, text: str | None = None, kind: str | None = None):
     """Зовнішнє посилання; з kind — у вигляді кнопки, повна адреса видна в підказці."""
+    url = quote(ILLEGAL_CHARACTERS_RE.sub("", url.strip()), safe=":/?#[]@!$&'()*+,;=%~-._")
+    if len(url) > 2000:  # довші посилання Excel не приймає і вважає файл пошкодженим
+        cell.value = "🔗 задовге посилання — див. звіт у «Сові»"
+        cell.font = Font(name=FONT, size=9, color=MUTED)
+        return
     if kind:
         button(cell, kind, text or url)
         cell.hyperlink = Hyperlink(ref=cell.coordinate, target=url, tooltip=url[:250])
@@ -217,7 +242,7 @@ def dashboard(s, totals: dict, lasts: dict, lead_from: int, lead_to: int, tops: 
         medal = ["🥇", "🥈", "🥉", "4", "5"][i]
         vals = [medal, t[2], t[3], t[0], t[1]] if t else [medal, "—", "", None, None]
         for j, v in enumerate(vals):
-            c = s.cell(row, 10 + j, v)
+            c = put(s, row, 10 + j, v)
             c.border, c.font = BOX, Font(name=FONT, size=10, color=INK, bold=j in (1, 4))
             c.alignment = CENTER if j in (0, 2, 3) else (RIGHT if j == 4 else WRAP)
             c.fill = PatternFill("solid", fgColor="FBF4E6" if i < 3 else "FFFFFF")
@@ -301,8 +326,10 @@ def back(ws, cell_ref: str, merge: str | None = None):
     c.hyperlink = Hyperlink(ref=c.coordinate, location="'Зведена'!A1", display=c.value, tooltip="Повернутися на «Зведену»")
 
 
-def sheet_name(d: str) -> str:
-    return (DEPTS[d]["s"] if d in DEPTS else d).replace("«", "").replace("»", "")[:28]
+def sheet_name(d: str | None) -> str:
+    n = DEPTS[d]["s"] if d in DEPTS else (d or "Без відділу")
+    n = "".join(ch for ch in str(n) if ch not in "[]:*?/\\'«»").strip()[:28]
+    return n if n and n not in ("Зведена", "Докази") else f"Відділ {n}".strip()[:28]
 
 
 # ---------------------------------------------------------------- дані тижня
@@ -333,8 +360,12 @@ async def collect(offset: int, week: int | None = None) -> dict:
         u = await core.user(sid)
         r = pay.get(sid, {})
         if u or r:
-            staff.append({**(u or {"sid": sid, "name": r.get("name", f"№{sid}"), "rank": r.get("rank", 1), "status": "removed"}),
+            staff.append({**(u or {"sid": sid, "name": r.get("name", f"№{sid}"), "rank": r.get("rank", 1), "status": "removed", "dept": None}),
                           **({"dept": r["dept"]} if r.get("dept") else {})})
+    for p in staff:
+        p["dept"] = p.get("dept") or "lead" if (p.get("rank") or 0) >= 14 else p.get("dept") or "—"
+        p["rank"] = int(p.get("rank") or 1)
+        p["name"] = p.get("name") or f"№{p['sid']}"
     for p in staff:  # відділ і звання — як у відомості (на момент формування), щоб суми по відділах збігалися з «Совою»
         if p["sid"] in pay and pay[p["sid"]].get("dept"):
             p["dept"] = pay[p["sid"]]["dept"]
@@ -387,7 +418,10 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         for a in mine:
             q = a["qty"] or 1
             per = pts.get(a["type"], 0)
-            files = [f for f in json.loads(a["files"] or "[]") if isinstance(f, str)]
+            try:
+                files = [f for f in json.loads(a["files"] or "[]") if isinstance(f, str)]
+            except (ValueError, TypeError):
+                files = []
             url = (a["evidence"] or "").strip()
             row = [datetime.fromtimestamp(a["t"] / 1000, core.TZ).replace(tzinfo=None), p["name"], p["sid"], sheet_name(p["dept"]),
                    core.act_name(a), q, per, None, None, *[None] * MAX_SHOTS,
@@ -436,7 +470,7 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         sh.merge_cells("E2:F2"), sh.merge_cells("J2:K2"), sh.merge_cells("E3:F3"), sh.merge_cells("J3:K3")
         last = 5 + max(1, len(crew))
         cells(sh, 3, [FACTION, name, f"{rank_name(chief['rank'])} {chief['name']}" if chief else "вакантно", week, None, None, rate,
-                      f"=SUM(H6:H{last})", f'=COUNTIFS(B6:B{last},"<>",E6:E{last},"Ні")', f"=SUM(J6:J{last})", None])
+                      F(f"=SUM(H6:H{last})"), F(f'=COUNTIFS(B6:B{last},"<>",E6:E{last},"Ні")'), F(f"=SUM(J6:J{last})"), None])
         inner(sh.cell(3, 5), "Докази", "A2", "📂  Усі докази відділу")
         sh.cell(3, 7).number_format = sh.cell(3, 10).number_format = MONEY
         for col in (7, 8, 9, 10):
@@ -504,7 +538,7 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
     lead_from = 6 + n + 3
     lead_to = lead_from + max(1, len(lead_rows)) - 1
     cells(s, 3, [FACTION, f"{rank_name(head['rank'])} {head['name']}" if head else "—", week, c.get("limit", 0),
-                 f"=SUM(F6:F{5 + max(1, n)})+SUM(G{lead_from}:G{lead_to})", "=D3-E3", '=IF(D3=0,"ліміт не задано",IF(F3>=0,"✅ У межах","❌ Переліміт"))'])
+                 F(f"=SUM(F6:F{5 + max(1, n)})+SUM(G{lead_from}:G{lead_to})"), F("=D3-E3"), F('=IF(D3=0,"ліміт не задано",IF(F3>=0,"✅ У межах","❌ Переліміт"))')])
     sova_total = sum(int(x.get("amount", 0) or 0) for x in pay.values())
     for col in (4, 5, 6):
         s.cell(3, col).number_format = MONEY
@@ -516,7 +550,7 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         row = 6 + i
         crew = [p for p in order if p["dept"] == dep]
         chief = next((p for p in crew if p["rank"] == 12), None) or next((p for p in crew if p["rank"] == 11), None)
-        cells(s, row, [name, f"{rank_name(chief['rank'])} {chief['name']}" if chief else "вакантно", None, cnt, f"='{name}'!H3", f"='{name}'!J3", None])
+        cells(s, row, [name, f"{rank_name(chief['rank'])} {chief['name']}" if chief else "вакантно", None, cnt, F(f"='{name}'!H3"), F(f"='{name}'!J3"), None])
         inner(s.cell(row, 3), name, "A1", f"📋  Відкрити {name}")
         s.cell(row, 6).number_format = MONEY
         s.cell(row, 4).alignment = s.cell(row, 5).alignment = CENTER
@@ -545,8 +579,8 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
             inner(s.cell(row, 4), "Докази", f"A{first_row[p['sid']]}", "📎  Докази")
         s.cell(row, 7).number_format = s.cell(row, 8).number_format = MONEY
     chk = lead_to + 2
-    cells(s, chk, ["Перевірка", "Разом у «Сові» ($)", sova_total, "Разом у файлі ($)", "=E3", "Різниця ($)", f"=E{chk}-C{chk}",
-                   f'=IF(G{chk}=0,"✅ Збігається з «Совою»","❌ Розбіжність — перевірте аркуші")'], GREY)
+    cells(s, chk, ["Перевірка", "Разом у «Сові» ($)", sova_total, "Разом у файлі ($)", F("=E3"), "Різниця ($)", F(f"=E{chk}-C{chk}"),
+                   F(f'=IF(G{chk}=0,"✅ Збігається з «Совою»","❌ Розбіжність — перевірте аркуші")')], GREY)
     for col in (3, 5, 7):
         s.cell(chk, col).number_format = MONEY
     s.cell(chk, 1).font = Font(name=FONT, bold=True, size=10, color=INK)

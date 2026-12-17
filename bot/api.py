@@ -1697,9 +1697,17 @@ async def files_public(request):
     """Постійне публічне посилання на доказ (з тижневого Excel): без входу, але лише з підписом, який видав бот."""
     import weekly_xlsx
     fid = request.match_info["id"]
+    page = lambda msg, st: web.Response(text=f"<!doctype html><meta charset=utf-8><title>ЄІС «Сова»</title>"
+                                              f"<body style='font:16px sans-serif;background:#0a0d13;color:#e7e2d7;padding:40px'>"
+                                              f"<h2 style='color:#e2c07f'>🦉 ЄІС «Сова»</h2><p>{msg}</p>", content_type="text/html", status=st)
     if not await weekly_xlsx.check(fid, request.match_info["sig"]) or not await db.one("SELECT 1 FROM files WHERE id=?", fid):
-        raise web.HTTPNotFound(text="Файл не знайдено")
-    raise web.HTTPFound(await core.file_url(fid))
+        return page("Файл не знайдено або посилання пошкоджене.", 404)
+    try:
+        url = await core.file_url(fid)
+    except Exception as ex:
+        log.warning("Публічний файл %s недоступний: %s", fid, ex)
+        return page("Цей доказ більше недоступний: файл видалено з Discord або Discord тимчасово не відповідає. Спробуйте пізніше.", 410)
+    raise web.HTTPFound(url)
 
 
 @routes.get("/api/reports/weekly.xlsx")
