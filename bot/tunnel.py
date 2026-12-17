@@ -26,6 +26,15 @@ KEY = config.DATA_DIR / "relay.key"
 URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{arch}"
 current_url: str | None = None
 _key: Ed25519PrivateKey | None = None
+_proc: asyncio.subprocess.Process | None = None
+_url_since = 0.0  # коли з'явилась поточна адреса тунелю
+
+# Самоперевірка: сайт ходить до бота через ретранслятор → тунель. Буває, що Cloudflare видає адресу trycloudflare,
+# яка так і не запрацює («Origin DNS error», 530) — тоді бот живий, а сайт мовчить, доки його не перезапустять.
+# Раз на хвилину бот сам звертається до себе через ретранслятор; кілька провалів поспіль — новий тунель.
+CHECK_EVERY = 60     # с між перевірками
+CHECK_GRACE = 120    # с після появи нової адреси — даємо Cloudflare зареєструвати її
+CHECK_FAILS = 3      # провалів поспіль до перезапуску тунелю
 
 
 def signing_key() -> Ed25519PrivateKey:
@@ -95,27 +104,68 @@ async def heartbeat():
             log.warning("Повторне оголошення тунелю: %s", e)
 
 
+async def _reachable() -> tuple[bool, str]:
+    """Чи відповідає бот через ретранслятор (той самий шлях, яким іде сайт)."""
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(config.RELAY_URL.rstrip("/") + "/api/health", timeout=aiohttp.ClientTimeout(total=20)) as r:
+                if r.status == 200:
+                    try:
+                        return bool((await r.json(content_type=None)).get("ok")), "200"
+                    except ValueError:
+                        return False, "200, але не відповідь бота"
+                return False, str(r.status)
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        return False, type(e).__name__
+
+
+async def watchdog():
+    fails = 0
+    while True:
+        await asyncio.sleep(CHECK_EVERY)
+        try:
+            if not config.RELAY_URL or not current_url or not _proc or time.time() - _url_since < CHECK_GRACE:
+                fails = 0
+                continue
+            ok, why = await _reachable()
+            if ok:
+                if fails:
+                    log.info("Тунель знову відповідає через ретранслятор")
+                fails = 0
+                continue
+            fails += 1
+            log.warning("Тунель не відповідає через ретранслятор (%s), спроба %s/%s", why, fails, CHECK_FAILS)
+            if fails >= CHECK_FAILS and _proc and _proc.returncode is None:
+                log.warning("Тунель %s не працює %s хв — відкриваю новий", current_url, fails * CHECK_EVERY // 60)
+                fails = 0
+                _proc.terminate()  # run() побачить завершення cloudflared і підніме тунель з новою адресою
+        except Exception as e:
+            log.warning("Самоперевірка тунелю: %s", e)
+
+
 async def run():
-    global current_url
+    global current_url, _proc, _url_since
     if config.TUNNEL != "1":
         return
     asyncio.create_task(heartbeat())
+    asyncio.create_task(watchdog())
     log.info("Відкритий ключ ретранслятора: %s", public_key_b64())
     while True:
         try:
             await asyncio.to_thread(ensure_binary)
-            proc = await asyncio.create_subprocess_exec(
+            proc = _proc = await asyncio.create_subprocess_exec(
                 str(BIN), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{config.API_PORT}",
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
             async for line in proc.stderr:
                 m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line.decode(errors="ignore"))
                 if m and m.group(0) != current_url:
                     current_url = m.group(0)
+                    _url_since = time.time()
                     log.info("Тунель: %s", current_url)
                     asyncio.create_task(announce(current_url))
             await proc.wait()
             log.warning("cloudflared завершився (код %s), перезапуск за 10 с", proc.returncode)
         except Exception:
             log.exception("Тунель не запустився")
-        current_url = None
+        current_url = _proc = None
         await asyncio.sleep(10)
