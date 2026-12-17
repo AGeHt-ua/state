@@ -27,6 +27,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 FACTION = "СБУ"
 ORDER = ["lead", *OPS_DEPTS, "academy", "press"]
@@ -99,8 +100,10 @@ def link(cell, url: str, text: str | None = None):
 
 
 def inner(cell, sheet: str, ref: str, text: str):
+    """Перехід на інший аркуш цього ж файлу: атрибут location, а не «#Аркуш!A1» як зовнішня адреса
+    (таке Excel відкриває як файл і нікуди не переходить)."""
     cell.value = text
-    cell.hyperlink = f"#'{sheet}'!{ref}"
+    cell.hyperlink = Hyperlink(ref=cell.coordinate, location=f"'{sheet}'!{ref}", display=text, tooltip=f"Перейти: {sheet}")
     cell.font = Font(color="1A5FB4", underline="single")
 
 
