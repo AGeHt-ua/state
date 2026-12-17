@@ -122,6 +122,7 @@ async def user_action(u: dict, sid: int, act: str, b: dict | None = None) -> dic
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", sid)
         await db.run("DELETE FROM sessions WHERE sid=?", sid)
         await note(u, "Перенесено в архів (звільнено)", sid, t["name"])
+        await core.offboard(sid, "перенесено в архів (звільнено)")
     elif act == "restore":
         await db.run("UPDATE users SET status='active' WHERE sid=?", sid)
         await note(u, "Відновлено з архіву", sid, t["name"])

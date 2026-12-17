@@ -1386,6 +1386,7 @@ async def apply_rap(actor: dict, r: dict):
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", u["sid"])
         await db.run("DELETE FROM sessions WHERE sid=?", u["sid"])
         await db.audit(actor["sid"], "Звільнення (ПСЖ)", u["sid"], "ролі СБУ знято")
+        await offboard(u["sid"], f"звільнення за власним бажанням (РАП-{r['id']:04d})")
     elif r["type"] == "vac":
         until = vacation_until(data, now_ms())
         await db.run("UPDATE users SET status='vacation', vac_until=? WHERE sid=?", until, u["sid"])
@@ -1882,6 +1883,17 @@ async def member_left(member: discord.Member):
     await remove_account(u)
 
 
+async def offboard(sid: int, reason: str):
+    """Співробітник більше не в СБУ (звільнення, архів, вихід / кік із Discord): особисті документи прибираються.
+    Збій тут не скасовує саме звільнення — лише пишеться в журнал."""
+    try:
+        await db.run("UPDATE callsigns SET status='cancel' WHERE sid=? AND status='wait'", sid)
+        import cars
+        await cars.purge_owner(sid, reason)
+    except Exception:
+        log.exception("Не вдалося прибрати особисті документи №%s (%s)", sid, reason)
+
+
 async def remove_account(u: dict):
     """Немає на Discord-сервері → обліковий запис видаляється з сайту (вхід закрито, зникає з усіх списків).
     Запис лишається в архіві бази, щоб не зламати історію документів; повернувся на сервер — «Отримати допуск» знову (той самий жетон)."""
@@ -1894,6 +1906,7 @@ async def remove_account(u: dict):
     await db.audit(0, "Видалено обліковий запис", u["sid"], f"немає на Discord-сервері СБУ · {rank_name(u['rank'])} · Discord {u.get('discord_id')}")
     await send_audit(u)
     log.info("Видалено обліковий запис №%s %s: немає на сервері", u["sid"], u["name"])
+    await offboard(u["sid"], "вихід або виключення з Discord-сервера СБУ")
 
 
 # ---------------------------------------------------------------- файли

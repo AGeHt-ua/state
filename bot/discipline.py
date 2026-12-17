@@ -242,6 +242,7 @@ async def apply(u: dict, o: dict, target: dict):
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", target["sid"])
         await db.run("DELETE FROM sessions WHERE sid=?", target["sid"])
         await db.audit(u["sid"], "Звільнення (дисциплінарне)" + (" · Чорний список" if o["kind"] == "blacklist" else ""), target["sid"], f"НС-{o['id']:04d}")
+        await core.offboard(target["sid"], f"дисциплінарне звільнення (НС-{o['id']:04d})")
     else:
         return
     t2 = await core.user(target["sid"])
