@@ -3,7 +3,7 @@
 // і повідомляє її сюди, підписавши ключем Ed25519. Worker перевіряє підпис відкритим ключем бота
 // (RELAY_PUBKEY у wrangler.toml) і пересилає всі запити сайту на актуальну адресу.
 
-const UPSTREAM_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
+const UPSTREAM_RE = /^https:\/\/([a-z0-9-]+\.trycloudflare\.com|sova-api\.family-castro\.fun)$/;  // тимчасовий або постійний тунель
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 function json(data, status = 200) {
