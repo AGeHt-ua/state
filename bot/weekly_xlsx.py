@@ -129,16 +129,22 @@ async def collect(offset: int, week: int | None = None) -> dict:
         rows = await bonus.calc_rows(ws, c)
     pay = {r["sid"]: r for r in rows}
     staff = await db.all("SELECT * FROM users WHERE status NOT IN ('dismissed','removed') ORDER BY rank DESC, sid")
-    staff = [p for p in staff if p["dept"] not in SKIP]
+    staff = [dict(p) for p in staff if p["dept"] not in SKIP]
     acts = await db.all("SELECT * FROM acts WHERE status='ok' AND t>=? AND t<? ORDER BY t", ws, we)
     rv = await review.points_all(ws, we)
     pts = await core.coef()
     blocked = {r["sid"] for r in await db.all("SELECT sid FROM discipline WHERE status IN ('active','lifted') AND kind IN ('reprimand','severe') "
                                               "AND issued<? AND expires>?", we, ws)}
     known = {p["sid"] for p in staff}
-    for sid in {a["by_sid"] for a in acts} - known:  # звільнений протягом тижня — його звіти теж ідуть у файл
-        if u := await core.user(sid):
-            staff.append(u)
+    for sid in ({a["by_sid"] for a in acts} | set(pay)) - known:  # звільнений чи переведений до куратора після тижня — теж у файлі
+        u = await core.user(sid)
+        r = pay.get(sid, {})
+        if u or r:
+            staff.append({**(u or {"sid": sid, "name": r.get("name", f"№{sid}"), "rank": r.get("rank", 1), "status": "removed"}),
+                          **({"dept": r["dept"]} if r.get("dept") else {})})
+    for p in staff:  # відділ і звання — як у відомості (на момент формування), щоб суми по відділах збігалися з «Совою»
+        if p["sid"] in pay and pay[p["sid"]].get("dept"):
+            p["dept"] = pay[p["sid"]]["dept"]
     return {"ws": ws, "we": we, "sheet": sheet, "cfg": c, "pay": pay, "staff": staff, "acts": acts, "rv": rv, "pts": pts, "blocked": blocked}
 
 
@@ -239,11 +245,14 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
             if d["rv"].get(p["sid"]):
                 done += ("; " if done else "") + f"перевірка документів: {d['rv'][p['sid']]} б."
             pr = pay.get(p["sid"], {})
-            points = sum(pts.get(a["type"], 0) * (a["qty"] or 1) for a in mine) + d["rv"].get(p["sid"], 0)
+            fresh = sum(pts.get(a["type"], 0) * (a["qty"] or 1) for a in mine) + d["rv"].get(p["sid"], 0)
+            points = pr.get("pts", fresh) if d["sheet"] else fresh
             rep = p["sid"] in d["blocked"]
             note = pr.get("note") or ("активна догана (п. 1.2)" if rep else "звільнений" if p["status"] in ("dismissed", "removed") else "")
             if pr and pr.get("amount", 0) < pr.get("pts", 0) * rate and not note:
                 note = "обмежено лімітом категорії / фонду"
+            if d["sheet"] and fresh != points:
+                note = (note + "; " if note else "") + f"зараз {fresh} б. — відомість сформовано раніше, перерахуйте її в «Сові»"
             cells(sh, row, [i, p["name"], p["sid"], rank_name(p["rank"]), "Так" if rep else "Ні", None, done or "—", points, rate,
                             pr.get("amount", 0), note], RED if rep else (GREY if not points else None))
             if p["sid"] in first_row:
@@ -266,6 +275,7 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
     lead_to = lead_from + max(1, len(lead_rows)) - 1
     cells(s, 3, [FACTION, f"{rank_name(head['rank'])} {head['name']}" if head else "—", week, c.get("limit", 0),
                  f"=SUM(F6:F{5 + max(1, n)})+SUM(G{lead_from}:G{lead_to})", "=D3-E3", '=IF(D3=0,"ліміт не задано",IF(F3>=0,"✅ У межах","❌ Переліміт"))'])
+    sova_total = sum(int(x.get("amount", 0) or 0) for x in pay.values())
     for col in (4, 5, 6):
         s.cell(3, col).number_format = MONEY
     header(s, 5, ["Відділ / Сектор", "Начальник відділу", "Аркуш відділу (Табл. №2)", "Особового складу", "Разом балів",
@@ -278,9 +288,9 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         inner(s.cell(row, 3), name, "A1", f"→ аркуш «{name}»")
         s.cell(row, 6).number_format = MONEY
     r = 6 + n + 1
-    s.merge_cells(start_row=r, start_column=1, end_row=r, end_column=7)
-    s.cell(r, 1, "👑 КЕРІВНИЦТВО (Голова й Заступники) — суму собі не пишуть; «Сума Куратора» заповнює Куратор").font = Font(bold=True, color=DARK)
-    header(s, r + 1, ["Посада", "Ім'я Прізвище", "Static ID", "Звіт за тиждень", "Коротко про роботу", "Бали", "Сума Куратора ($)"], GOLD)
+    s.merge_cells(start_row=r, start_column=1, end_row=r, end_column=8)
+    s.cell(r, 1, "👑 КЕРІВНИЦТВО (Голова й Заступники): «До виплати» — з відомості «Сови» (входить у «Запрошено всього»); «Сума Куратора» заповнює Куратор").font = Font(bold=True, color=DARK)
+    header(s, r + 1, ["Посада", "Ім'я Прізвище", "Static ID", "Звіт за тиждень", "Коротко про роботу", "Бали", "До виплати ($)", "Сума Куратора ($)"], GOLD)
     for i, p in enumerate(lead_rows):
         row = lead_from + i
         mine = by_person.get(p["sid"], [])
@@ -290,20 +300,28 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         done = ", ".join(f"{k} ×{v}" if v > 1 else k for k, v in cnt.most_common())
         if d["rv"].get(p["sid"]):
             done += ("; " if done else "") + f"перевірка документів: {d['rv'][p['sid']]} б."
-        points = sum(pts.get(a["type"], 0) * (a["qty"] or 1) for a in mine) + d["rv"].get(p["sid"], 0)
-        cells(s, row, [rank_name(p["rank"]), p["name"], p["sid"], None, done or "—", points, None])
+        pr = pay.get(p["sid"], {})
+        fresh = sum(pts.get(a["type"], 0) * (a["qty"] or 1) for a in mine) + d["rv"].get(p["sid"], 0)
+        cells(s, row, [rank_name(p["rank"]), p["name"], p["sid"], None, done or "—", pr.get("pts", fresh) if d["sheet"] else fresh,
+                       pr.get("amount", 0), None])
         if p["sid"] in first_row:
             inner(s.cell(row, 4), "Докази", f"A{first_row[p['sid']]}", "→ докази")
-        s.cell(row, 7).number_format = MONEY
-    note_row = lead_to + 2
-    s.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=7)
+        s.cell(row, 7).number_format = s.cell(row, 8).number_format = MONEY
+    chk = lead_to + 2
+    cells(s, chk, ["Перевірка", "Разом у «Сові» ($)", sova_total, "Разом у файлі ($)", "=E3", "Різниця ($)", f"=E{chk}-C{chk}",
+                   f'=IF(G{chk}=0,"✅ Збігається з «Совою»","❌ Розбіжність — перевірте аркуші")'], GREY)
+    for col in (3, 5, 7):
+        s.cell(chk, col).number_format = MONEY
+    s.cell(chk, 1).font = Font(bold=True)
+    note_row = chk + 2
+    s.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=8)
     src = f"відомість ВП-{d['sheet']['id']:04d} ({bonus.STATUS.get(d['sheet']['status'], d['sheet']['status'])})" if d["sheet"] else \
         "розрахунок «Сови» (відомість за цей тиждень ще не сформована)"
     s.cell(note_row, 1, f"ℹ️ Суми — {src}: {rate} $ за бал, поріг {c.get('min_pts', 0)} б., активна догана — 0 $. "
                         f"Сформовано ЄІС «Сова» {datetime.now(core.TZ):%d.%m.%Y %H:%M}. Посилання на скріни постійні й відкриваються без входу.").alignment = WRAP
     s.row_dimensions[note_row].height = 45
     s.freeze_panes = "A6"
-    widths(s, [20, 28, 26, 16, 34, 22, 28])
+    widths(s, [20, 28, 26, 18, 34, 22, 28, 24])
 
     wb.move_sheet("Докази", offset=len(wb.sheetnames) - 1 - wb.sheetnames.index("Докази"))  # порядок: зведена → відділи → докази
     buf = io.BytesIO()
