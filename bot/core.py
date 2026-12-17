@@ -73,6 +73,8 @@ async def load_custom_acts():
         ACTS[k] = (v["n"], int(v["p"]), v["d"], bool(v.get("art")))
         if v.get("off"):
             ACTS_OFF.add(k)
+    import wtasks  # власні завдання тижня — теж пункти звітів («wt<номер>»)
+    await wtasks.register()
 
 
 RAP_TYPES = {"promo": "Рапорт на підвищення", "vac": "Рапорт на відпустку",
@@ -483,6 +485,10 @@ def _mgmt_act(actor: dict, a: dict) -> bool | None:
 def can_approve_act(actor: dict, a: dict) -> bool:
     if a["by_sid"] == actor["sid"] or a["status"] != "wait":
         return False
+    if str(a["type"]).startswith("wt"):  # власне завдання тижня — підтверджує керівництво, що ставить завдання
+        import wtasks
+        if wtasks.is_task_type(a["type"]):
+            return wtasks.approver_ok(actor)
     if (m := _mgmt_act(actor, a)) is not None:
         return m
     if actor["rank"] >= ov.P("act_any"):
@@ -1109,6 +1115,9 @@ async def create_act(u: dict, body: dict) -> dict:
         when = now_ms()
     if when < now_ms() - 7 * DAY:  # звіт «заднім числом» потрапив би в уже закритий тиждень (бали, премії)
         raise Fail("Звіт подається не пізніше ніж через 7 діб після події.")
+    import wtasks
+    if wtasks.is_task_type(t):
+        wtasks.check_report(t, min(when, now_ms()))
     dept = "press" if ACTS[t][2] == ["press"] else u["dept"]
     if u.get("status") == "vacation":
         await back_from_vacation(u["sid"], "подав службовий звіт — вийшов на службу раніше")
@@ -1117,6 +1126,7 @@ async def create_act(u: dict, body: dict) -> dict:
                        str(body.get("subj", ""))[:200], ev[:500], json.dumps(files), str(body.get("note", ""))[:1500], custom)
     row = await db.one("SELECT * FROM acts WHERE id=?", rid)
     await post_card_safe("act", row, tag=body.get("tag"))
+    await wtasks.on_act(row)  # «на перевірці» на дошці завдань тижня
     return row
 
 
@@ -1213,6 +1223,8 @@ async def decide_act(actor: dict, act_id: int, decision: str, score=None, note: 
     await refresh_card("act", a)
     if reason:
         await notify_rejected("act", a, actor)
+    import wtasks  # завдання тижня для всієї СБУ: прогрес і дошка
+    await wtasks.on_act(a)
     if decision == "ok":
         import tasks  # завдання тижня за звітами: могло виконатися
         await tasks.on_act(a)

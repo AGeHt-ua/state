@@ -207,6 +207,14 @@ CREATE TABLE IF NOT EXISTS tasks (               -- завдання тижня 
   repeat INTEGER DEFAULT 0, parent INTEGER, msg TEXT, created INTEGER, updated INTEGER
 );
 CREATE INDEX IF NOT EXISTS tasks_week ON tasks(week, dept);
+CREATE TABLE IF NOT EXISTS wtasks (              -- завдання тижня для всієї СБУ (wtasks.py): Легкі / Середні / Важкі
+  id INTEGER PRIMARY KEY AUTOINCREMENT, week INTEGER, cat TEXT, title TEXT, descr TEXT,
+  mode TEXT,                                      -- act (пункт звітів) | custom (власне: пункт звітів «wt<id>»)
+  act TEXT, pts INTEGER, target INTEGER,
+  status TEXT DEFAULT 'open',                     -- open | done | fail | cancel | deleted
+  repeat INTEGER DEFAULT 0, parent INTEGER, by_sid INTEGER, created INTEGER, updated INTEGER, done_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS wtasks_week ON wtasks(week);
 CREATE TABLE IF NOT EXISTS game_scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT, sid INTEGER, game TEXT, level INTEGER, score INTEGER, ms INTEGER, data TEXT, t INTEGER
 );
