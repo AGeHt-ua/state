@@ -252,15 +252,16 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
 
 
 def _color(c: dict) -> int:
-    return {"ok": style.GREEN, "rej": style.RED, "revoked": style.GRAY}.get(c["status"], style.GOLD)
+    return {"ok": style.GREEN, "rej": style.RED, "revoked": style.GRAY, "deleted": style.GRAY}.get(c["status"], style.GOLD)
 
 
 async def embed(c: dict) -> discord.Embed:
     x, o = c["data"], c.get("ownerUser") or {}
-    state = {"wait": "🕓 На затвердженні", "ok": "✅ Зареєстровано", "rej": "⛔ Відмовлено", "revoked": "⛔ Анульовано"}.get(c["status"], c["statusName"])
+    state = {"wait": "🕓 На затвердженні", "ok": "✅ Зареєстровано", "rej": "⛔ Відмовлено", "revoked": "⛔ Анульовано",
+             "deleted": "🗑 Видалено"}.get(c["status"], c["statusName"])
     last = (c["history"] or [{}])[-1]
     e = style.card(c["no"], "Реєстрація особистого транспорту", state, _color(c),
-                   note=f"Причина: {style.esc(last.get('note'))}" if c["status"] in ("rej", "revoked") and last.get("note") else None, fields=[
+                   note=f"Причина: {style.esc(last.get('note'))}" if c["status"] in ("rej", "revoked", "deleted") and last.get("note") else None, fields=[
         ("Автомобіль", f"**{style.esc(x.get('model'))}**" + (f" · {style.esc(x['year'])}" if x.get("year") else "")),
         ("Номерний знак", f"`{style.esc(x.get('plate'))}`"),
         ("Колір", style.esc(x.get("color") or "—")),
@@ -361,6 +362,33 @@ async def unpublish(c: dict):
             await (await ch.fetch_message(int(c["pub_msg"]))).delete()
     except Exception as err:
         log.warning("Реєстр транспорту: картку №%s з каналу погоджених не видалено: %s", c["id"], err)
+
+
+SYSTEM = {"sid": 0, "name": "ЄІС «Сова»", "rank": 1}
+
+
+async def purge_owner(sid: int, reason: str) -> int:
+    """Співробітник пішов зі служби (звільнення, архів, вихід / кік із Discord): усі його записи реєстру видаляються.
+    Картка в каналі погоджених зникає, картка в журналі реєстру лишається з позначкою «🗑 Видалено» і причиною.
+    У базі запис лишається з видаленим статусом (історія не губиться)."""
+    n = 0
+    async with _lock:
+        for r in await db.all("SELECT id FROM cars WHERE owner=? AND status IN ('wait','ok','rej','revoked')", sid):
+            try:
+                c = await get(r["id"])
+            except Fail:
+                continue
+            note = f"Автоматично: {reason}"
+            hist = _hist(c, {**SYSTEM, "rank": 1}, "delete", note)
+            await db.run("UPDATE cars SET status='deleted', history=?, updated=? WHERE id=?", hist, now_ms(), c["id"])
+            await db.audit(0, "Видалено запис реєстру транспорту", sid, f"{c['no']} · {c['data'].get('plate', '')} · {reason}")
+            c.update(status="deleted", statusName=STATUS["deleted"], history=json.loads(hist))
+            await unpublish(c)
+            await journal(c)
+            n += 1
+    if n:
+        log.info("Реєстр транспорту: №%s — видалено записів: %s (%s)", sid, n, reason)
+    return n
 
 
 async def tell_owner(c: dict, actor: dict, note: str):
