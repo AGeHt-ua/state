@@ -1757,6 +1757,7 @@ async def start() -> web.AppRunner:
     asyncio.create_task(structure_loop())
     asyncio.create_task(notify.remind_loop())     # особисті нагадування: документ чекає понад 24 / 48 год
     asyncio.create_task(kb.ensure_seeded())
+    asyncio.create_task(cars.purge_gone())        # разово: авто тих, кого звільнили до автоочищення
     return runner
 
 

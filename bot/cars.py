@@ -391,6 +391,29 @@ async def purge_owner(sid: int, reason: str) -> int:
     return n
 
 
+async def purge_gone():
+    """Один раз після оновлення: записи тих, кого звільнили чи хто вийшов із Discord ще до появи автоочищення.
+    Звіт — у файлі cars_purge_report.txt поруч із ботом."""
+    import os
+    if await db.get_setting("cars_gone_purged", None):
+        return
+    await asyncio.sleep(20)  # дати боту підключитися до Discord, щоб оновити картки
+    lines, total = [], 0
+    for p in await db.all("SELECT DISTINCT u.sid, u.name, u.status FROM users u JOIN cars c ON c.owner=u.sid "
+                          "WHERE u.status IN ('dismissed','removed') AND c.status IN ('wait','ok','rej','revoked')"):
+        why = "звільнений раніше" if p["status"] == "dismissed" else "раніше вийшов або виключений з Discord-сервера СБУ"
+        n = await purge_owner(p["sid"], why)
+        total += n
+        lines.append(f"№{p['sid']} {p['name']}: видалено {n} ({why})")
+    await db.set_setting("cars_gone_purged", now_ms())
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars_purge_report.txt"), "w", encoding="utf-8") as f:
+            f.write(f"Разом видалено записів: {total}" + chr(10) + chr(10).join(lines) + chr(10))
+    except OSError:
+        pass
+    log.info("Реєстр транспорту: разове очищення звільнених — %s записів", total)
+
+
 async def tell_owner(c: dict, actor: dict, note: str):
     try:
         await _tell_owner(c, actor, note)
