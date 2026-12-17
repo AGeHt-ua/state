@@ -150,14 +150,16 @@ async def start(u: dict, eid: int) -> dict:
         if last and last["status"] == "submitted":
             raise Fail("Попередня спроба ще на перевірці ВКПП.")
         retry = ov.C("exam_retry_h") * 3600 * 1000  # адмін-панель → «Налаштування»
-        if last and now_ms() - (last["finished"] or 0) < retry:
+        if last and not last.get("cd_reset") and now_ms() - (last["finished"] or 0) < retry:  # К.Д. могли скинути (Заступник Голови / Голова)
             ok = last["total"] and last["score"] is not None and 100 * last["score"] / last["total"] >= e["pass_pct"] and not last["late"]
             if not ok:
                 left = retry - (now_ms() - (last["finished"] or 0))
                 raise Fail(f"Нову спробу можна почати через {left // 3_600_000} год {left % 3_600_000 // 60_000} хв (між спробами — {ov.C('exam_retry_h')} год).")
         aid = await db.run("INSERT INTO attempts(exam_id,sid,status,started) VALUES(?,?,?,?)", eid, u["sid"], "progress", now_ms())
         a = await db.one("SELECT * FROM attempts WHERE id=?", aid)
-    return {"attempt": a["id"], "started": a["started"], "exam": public_exam(e)}
+    # скільки часу лишилось — рахує сервер: годинник на ПК гравця буває збитий на години, і таймер одразу показував 0
+    left = max(0, e["minutes"] * 60_000 - (now_ms() - a["started"])) if e["minutes"] else None
+    return {"attempt": a["id"], "started": a["started"], "leftMs": left, "exam": public_exam(e)}
 
 
 async def submit(u: dict, eid: int, answers: dict) -> dict:
@@ -214,6 +216,39 @@ async def attempt_delete(u: dict, aid: int):
     await db.run("UPDATE attempts SET status='deleted' WHERE id=?", aid)
 
 
+def cd_left(a: dict, e: dict) -> int:
+    """Скільки ще мс людина чекає після цієї спроби (0 — може складати знову)."""
+    if a["status"] != "graded" or a.get("cd_reset"):
+        return 0
+    pct = attempt_pct(a)
+    if pct is not None and pct >= e["pass_pct"] and not a.get("late"):
+        return 0  # складено — пауза не діє
+    return max(0, ov.C("exam_retry_h") * 3_600_000 - (now_ms() - (a["finished"] or 0)))
+
+
+def can_reset_cd(u: dict) -> bool:
+    return u["rank"] >= 14 and not u.get("curator")
+
+
+async def reset_cd(u: dict, aid: int) -> dict:
+    """Скинути паузу між спробами (К.Д.): людина може складати іспит знову одразу. Результат спроби лишається в історії."""
+    if not can_reset_cd(u):
+        raise Fail("Скидати К.Д. іспиту можуть Заступник Голови та Голова СБУ.", 403)
+    a = await db.one("SELECT * FROM attempts WHERE id=? AND status!='deleted'", aid)
+    if not a:
+        raise Fail("Спробу не знайдено.", 404)
+    e = await exam_get(a["exam_id"])
+    if not cd_left(a, e):
+        raise Fail("Після цієї спроби К.Д. вже немає — людина може складати іспит.")
+    later = await db.one("SELECT id FROM attempts WHERE exam_id=? AND sid=? AND id>? AND status!='deleted'", a["exam_id"], a["sid"], aid)
+    if later:
+        raise Fail("Після цієї спроби вже є новіша — К.Д. рахується від неї.")
+    await db.run("UPDATE attempts SET cd_reset=?, cd_by=? WHERE id=?", now_ms(), u["sid"], aid)
+    p = await core.user(a["sid"])
+    await db.audit(u["sid"], "Скинуто К.Д. іспиту", a["sid"], f"{e['title']} · спроба №{aid} · {attempt_pct(a)}%{' · пізно' if a['late'] else ''}")
+    return await attempt_out(await db.one("SELECT * FROM attempts WHERE id=?", aid), e, reveal=True, keys=True)
+
+
 async def attempt_out(a: dict, e: dict | None = None, reveal: bool = False, keys: bool = False) -> dict:
     """reveal — показати питання й відповіді людини; keys — ще й правильні варіанти (лише ВКПП, щоб іспит не складали перебором)."""
     e = e or await exam_get(a["exam_id"])
@@ -227,6 +262,10 @@ async def attempt_out(a: dict, e: dict | None = None, reveal: bool = False, keys
     if reveal:
         out["questions"] = e["questions"] if keys else [{k: v for k, v in q.items() if k != "correct"} for q in e["questions"]]
     out["counts"] = out["passed"] and not a.get("late")  # прострочена спроба не зараховується для підвищення
+    out["cdLeft"] = cd_left(a, e)
+    if a.get("cd_reset"):
+        by = await core.user(a["cd_by"]) if a.get("cd_by") else None
+        out["cdReset"] = {"t": a["cd_reset"], "by": by["name"] if by else None}
     return out
 
 
@@ -239,6 +278,7 @@ async def overview(u: dict) -> dict:
     need = await min_ranks()
     return {
         "examiner": ex,
+        "canResetCd": can_reset_cd(u),
         "exams": [{**{k: e[k] for k in ("id", "title", "descr", "pass_pct", "minutes", "status", "t")}, "count": len(json.loads(e["questions"] or "[]")),
                    "minRank": need.get(e["id"], 0), "minRankName": rank_name(need[e["id"]]) if need.get(e["id"]) else "",
                    "locked": u["rank"] < need.get(e["id"], 0)} for e in exams],

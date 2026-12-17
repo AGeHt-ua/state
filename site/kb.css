@@ -283,3 +283,4 @@ mark.hit.cur{background:#ff9f1a;box-shadow:0 0 0 2px #ff9f1a}
 .tc-radio b{color:var(--gold2)}.tc-radio div.c b{color:#7aa7e0}.tc-radio span{color:#cfd6e2}
 .tc-foot,.tc-empty{margin:0;font:11.5px var(--mono);color:var(--muted)}
 @media (max-width:720px){.tc-head{padding:14px}.tc-logo{width:44px;height:44px}.tc-ttl h2{font-size:19px}.tc-stamp{display:none}.tc-rules li{grid-template-columns:1fr}.tc-radio div{grid-template-columns:1fr}}
+.ex-acts{white-space:nowrap}.ex-acts .btn+.btn,.ex-acts .chip+.btn{margin-left:6px}

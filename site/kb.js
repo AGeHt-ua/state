@@ -297,7 +297,9 @@ async function examsView() {
       <div class="doc-no"><b>${fmtDT(a.finished)}</b></div><div class="doc-main"><div class="doc-title">${esc(a.examTitle)}</div>${a.note ? `<div class="doc-note">ВКПП: ${esc(a.note)}</div>` : ""}</div><div class="doc-side">${pct(a)}</div></article>`).join("")}</div>` : '<div class="muted small">Ви ще не складали іспитів.</div>'}
     ${d.examiner ? `<h3 class="bn-h" style="margin-top:20px">Перевірка ВКПП</h3>${d.review.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Співробітник</th><th>Іспит</th><th>Здано</th><th>Результат</th><th></th></tr></thead><tbody>
       ${d.review.map((a) => `<tr><td><b>${esc(a.name)}</b><div class="muted small">${esc(a.rankName)} · ${a.sid}</div></td><td>${esc(a.examTitle)}${a.late ? ' <span class="chip bad">пізно</span>' : ""}</td><td class="muted num">${fmtDT(a.finished)}</td><td>${pct(a)}</td>
-        <td class="r"><button class="btn sm ${a.status === "submitted" ? "gold" : ""}" data-a="exrev" data-id="${a.id}">${a.status === "submitted" ? "Перевірити" : "Переглянути"}</button></td></tr>`).join("")}</tbody></table></div>` : '<div class="muted small">Немає спроб.</div>'}` : ""}`;
+        <td class="r ex-acts">${d.canResetCd && a.cdLeft > 0 ? `<button class="btn sm" data-a="excd" data-id="${a.id}" data-name="${esc(a.name)}" title="Пауза між спробами: ще ${cdText(a.cdLeft)}. Після скидання людина зможе складати іспит одразу">⟲ Скинути К.Д.</button>`
+          : a.cdReset ? `<span class="chip info" title="${esc(a.cdReset.by || "")} · ${fmtDT(a.cdReset.t)}">К.Д. скинуто</span>` : ""}
+          <button class="btn sm ${a.status === "submitted" ? "gold" : ""}" data-a="exrev" data-id="${a.id}">${a.status === "submitted" ? "Перевірити" : "Переглянути"}</button></td></tr>`).join("")}</tbody></table></div>` : '<div class="muted small">Немає спроб.</div>'}` : ""}`;
 }
 
 function examEditor(e) {
@@ -326,11 +328,15 @@ function readQs() {
   });
 }
 
+const cdText = (ms) => { const m = Math.ceil(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m} хв`; };
+
 function takeView(t) {
   const e = t.exam;
-  const left = e.minutes ? Math.max(0, e.minutes * 60 - Math.floor((Date.now() - t.started) / 1000)) : null;
+  // кінець відліку — за часом сервера (leftMs), а не за годинником ПК: збитий годинник давав таймер 0 одразу на старті
+  if (e.minutes && !t.end) t.end = Date.now() + (t.leftMs != null ? t.leftMs : e.minutes * 60000 - (Date.now() - t.started));
+  const left = e.minutes ? Math.max(0, Math.floor((t.end - Date.now()) / 1000)) : null;
   return `<form class="card ex-take" data-f="exsubmit"><header class="paper-head"><div><div class="eyebrow">Онлайн-іспит · ЄІС «Сова»</div><h3>${esc(e.title)}</h3></div>
-      ${left != null ? `<div class="ex-timer" id="ex-timer" data-end="${t.started + e.minutes * 60000}">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</div>` : ""}</header>
+      ${left != null ? `<div class="ex-timer" id="ex-timer" data-end="${t.end}">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</div>` : ""}</header>
     ${e.descr ? `<p class="note">${esc(e.descr)}</p>` : ""}
     ${e.questions.map((q, i) => `<fieldset class="ex-tq"><legend>${i + 1}. ${esc(q.q)} <span class="muted small">(${q.points} б.)</span></legend>
       ${q.type === "text" ? `<textarea class="i" data-ans="${q.id}" placeholder="Ваша відповідь">${esc(st.ans[q.id] || "")}</textarea>`
@@ -426,6 +432,7 @@ Object.assign(S.actions, {
   exstart: (b) => run(b, async () => { if (!confirm("Розпочати іспит? Якщо є ліміт часу, відлік почнеться одразу.")) return; st.ans = {}; st.take = await call(`/api/exams/${b.dataset.id}/start`, { json: {} }); R(); }),
   exres: (b) => { st.result = S.cache.exams.mine.find((a) => a.id === +b.dataset.id); R(); },
   exrev: (b) => { st.review = S.cache.exams.review.find((a) => a.id === +b.dataset.id); R(); },
+  excd: (b) => run(b, async () => { if (!confirm(`Скинути К.Д. іспиту для ${b.dataset.name}? Людина зможе складати іспит знову одразу. Результат спроби лишиться в історії.`)) return; await call(`/api/attempts/${b.dataset.id}/reset-cd`, { json: {} }); toast("К.Д. скинуто — можна складати знову"); R(); }),
   exattdel: (b) => run(b, async () => { if (!confirm("Анулювати спробу?")) return; await call(`/api/attempts/${b.dataset.id}/delete`, { json: {} }); st.review = null; R(); }),
 });
 S.forms.kbsearch = () => { st.q = document.getElementById("kb-q").value.trim(); st.doc = null; R(); };
