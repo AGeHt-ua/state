@@ -132,6 +132,10 @@ async def collect(offset: int, week: int | None = None) -> dict:
     staff = [dict(p) for p in staff if p["dept"] not in SKIP]
     acts = await db.all("SELECT * FROM acts WHERE status='ok' AND t>=? AND t<? ORDER BY t", ws, we)
     rv = await review.points_all(ws, we)
+    rv_list: dict[int, list] = {}
+    for e in sorted(await review.details(ws, we), key=lambda e: e["t"]):
+        if e["sid"] in rv:  # лише ті, кому бали справді зараховано (звання від 11)
+            rv_list.setdefault(e["sid"], []).append(e)
     pts = await core.coef()
     blocked = {r["sid"] for r in await db.all("SELECT sid FROM discipline WHERE status IN ('active','lifted') AND kind IN ('reprimand','severe') "
                                               "AND issued<? AND expires>?", we, ws)}
@@ -145,7 +149,7 @@ async def collect(offset: int, week: int | None = None) -> dict:
     for p in staff:  # відділ і звання — як у відомості (на момент формування), щоб суми по відділах збігалися з «Совою»
         if p["sid"] in pay and pay[p["sid"]].get("dept"):
             p["dept"] = pay[p["sid"]]["dept"]
-    return {"ws": ws, "we": we, "sheet": sheet, "cfg": c, "pay": pay, "staff": staff, "acts": acts, "rv": rv, "pts": pts, "blocked": blocked}
+    return {"ws": ws, "we": we, "sheet": sheet, "cfg": c, "pay": pay, "staff": staff, "acts": acts, "rv": rv, "rv_list": rv_list, "pts": pts, "blocked": blocked}
 
 
 def _week(ws: int) -> str:
@@ -207,9 +211,12 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
                 ev.cell(r, 9).value = "⚠ без доказу"
                 ev.cell(r, 9).fill = PatternFill("solid", fgColor=RED)
             r += 1
-        if extra:
-            cells(ev, r, [None, p["name"], p["sid"], sheet_name(p["dept"]), "Перевірка документів (бали керівника)", None, None, extra,
-                          "автоматично в «Сові»", *[None] * MAX_SHOTS, "Бали за розгляд звітів і рапортів підлеглих", ""], GREY)
+        for e in d["rv_list"].get(p["sid"], []):  # кожен перевірений документ — окремим рядком
+            cells(ev, r, [datetime.fromtimestamp(e["t"] / 1000, core.TZ).replace(tzinfo=None), p["name"], p["sid"], sheet_name(p["dept"]),
+                          "Перевірка документа (бали керівника)", 1, e["pts"], None, "рішення в ЄІС «Сова»", *[None] * MAX_SHOTS,
+                          e["what"], e["no"]], GREY)
+            ev.cell(r, 1).number_format = "DD.MM HH:MM"
+            ev.cell(r, 8).value = f"=F{r}*G{r}"
             r += 1
     ev.freeze_panes = "C3"
     ev.auto_filter.ref = f"A2:{get_column_letter(11 + MAX_SHOTS)}{max(3, r - 1)}"
@@ -251,6 +258,8 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
             note = pr.get("note") or ("активна догана (п. 1.2)" if rep else "звільнений" if p["status"] in ("dismissed", "removed") else "")
             if pr and pr.get("amount", 0) < pr.get("pts", 0) * rate and not note:
                 note = "обмежено лімітом категорії / фонду"
+            if points and p["sid"] not in first_row:
+                note = (note + "; " if note else "") + "⚠ бали з відомості, але підтверджених звітів за тиждень немає (анульовано після формування?)"
             if d["sheet"] and fresh != points:
                 note = (note + "; " if note else "") + f"зараз {fresh} б. — відомість сформовано раніше, перерахуйте її в «Сові»"
             cells(sh, row, [i, p["name"], p["sid"], rank_name(p["rank"]), "Так" if rep else "Ні", None, done or "—", points, rate,
