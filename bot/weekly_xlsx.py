@@ -61,55 +61,244 @@ async def pub_file_url(fid: str) -> str:
     return f"{config.RELAY_URL.rstrip('/')}/f/{fid}/{await sign(fid)}"
 
 
-# ---------------------------------------------------------------- оформлення
-GOLD, DARK, HEAD, GREY, RED, GREEN = "C9A05A", "1F2A3A", "2E3F57", "EEF1F5", "F6D5D3", "D9EED9"
-THIN = Side(style="thin", color="B7C0CC")
+# ---------------------------------------------------------------- оформлення (палітра сайту «Сови»)
+GOLD, GOLD2, DARK, HEAD, INK = "C9A05A", "E2C07F", "0E131B", "18212F", "1F2A3A"
+GREY, RED, GREEN, ZEBRA, MUTED = "EEF1F5", "F8DEDC", "DFF0E3", "FAF8F3", "8C96A5"
+FONT = "Calibri"
+THIN = Side(style="thin", color="D5DBE3")
 BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-WRAP = Alignment(wrap_text=True, vertical="top")
+HEAD_BOX = Border(left=Side(style="thin", color="2F3D52"), right=Side(style="thin", color="2F3D52"),
+                  top=Side(style="thin", color="2F3D52"), bottom=Side(style="medium", color=GOLD))
+WRAP = Alignment(wrap_text=True, vertical="center")
 CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
-MONEY = '#,##0 "$"'
+RIGHT = Alignment(horizontal="right", vertical="center")
+MONEY = '#,##0 "$";-#,##0 "$";"—"'
+LINK = Font(name=FONT, size=10, color="1A5FB4", underline="single")
 
 
 def title(ws, text: str, cols: int, sub: str = ""):
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=cols)
-    c = ws.cell(1, 1, text + (f" · {sub}" if sub else ""))
-    c.font, c.fill, c.alignment = Font(bold=True, size=14, color="FFFFFF"), PatternFill("solid", fgColor=DARK), CENTER
-    ws.row_dimensions[1].height = 30
+    c = ws.cell(1, 1, "🦉  " + text + (f" · {sub}" if sub else "") + "  ·  ЄІС «СОВА»")
+    c.font, c.fill, c.alignment = Font(name=FONT, bold=True, size=15, color=GOLD2), PatternFill("solid", fgColor=DARK), CENTER
+    for i in range(1, cols + 1):
+        ws.cell(1, i).fill = PatternFill("solid", fgColor=DARK)
+        ws.cell(1, i).border = Border(bottom=Side(style="thick", color=GOLD))
+    ws.row_dimensions[1].height = 38
 
 
 def header(ws, row: int, names: list[str], fill: str = HEAD):
+    ink = DARK if fill == GOLD else GOLD2
     for i, n in enumerate(names, 1):
         c = ws.cell(row, i, n)
-        c.font, c.fill, c.alignment, c.border = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=fill), CENTER, BOX
-    ws.row_dimensions[row].height = 32
+        c.font = Font(name=FONT, bold=True, size=10, color=ink)
+        c.fill, c.alignment, c.border = PatternFill("solid", fgColor=fill), CENTER, HEAD_BOX
+    ws.row_dimensions[row].height = 34
 
 
 def cells(ws, row: int, values: list, fill: str | None = None):
     for i, v in enumerate(values, 1):
         c = ws.cell(row, i, v)
-        c.border, c.alignment = BOX, WRAP
+        c.border, c.font = BOX, Font(name=FONT, size=10, color=INK)
+        c.alignment = RIGHT if isinstance(v, (int, float)) and not isinstance(v, bool) else WRAP
         if fill:
             c.fill = PatternFill("solid", fgColor=fill)
     return row
 
 
-def link(cell, url: str, text: str | None = None):
+# кнопки: клітинка з кольоровим тлом, білим жирним написом і білою рамкою-відступом (вигляд кнопки)
+BTN = {"video": "1A5FB4", "shot": "2E8B7A", "go": GOLD, "sheet": "2F3D52"}
+BTN_EDGE = Side(style="medium", color="FFFFFF")
+
+
+def button(cell, kind: str, text: str):
+    cell.value = text
+    cell.fill = PatternFill("solid", fgColor=BTN[kind])
+    cell.font = Font(name=FONT, bold=True, size=10, color=DARK if kind == "go" else "FFFFFF")
+    cell.alignment = CENTER
+    cell.border = Border(left=BTN_EDGE, right=BTN_EDGE, top=BTN_EDGE, bottom=BTN_EDGE)
+
+
+def link(cell, url: str, text: str | None = None, kind: str | None = None):
+    """Зовнішнє посилання; з kind — у вигляді кнопки, повна адреса видна в підказці."""
+    if kind:
+        button(cell, kind, text or url)
+        cell.hyperlink = Hyperlink(ref=cell.coordinate, target=url, tooltip=url[:250])
+        return
     cell.value = text or url
     cell.hyperlink = url
-    cell.font = Font(color="1A5FB4", underline="single")
+    cell.font = LINK
 
 
 def inner(cell, sheet: str, ref: str, text: str):
     """Перехід на інший аркуш цього ж файлу: атрибут location, а не «#Аркуш!A1» як зовнішня адреса
     (таке Excel відкриває як файл і нікуди не переходить)."""
-    cell.value = text
+    button(cell, "sheet" if sheet != "Докази" else "go", text)
     cell.hyperlink = Hyperlink(ref=cell.coordinate, location=f"'{sheet}'!{ref}", display=text, tooltip=f"Перейти: {sheet}")
-    cell.font = Font(color="1A5FB4", underline="single")
 
 
 def widths(ws, w: list[float]):
     for i, x in enumerate(w, 1):
         ws.column_dimensions[get_column_letter(i)].width = x
+
+
+def polish(wb, tab_colors: dict[str, str], body_from: dict[str, int]):
+    """Лише вигляд, без зміни структури: смуги рядків, кольори аркушів, підсвітка сум і статусів, друк."""
+    from openpyxl.formatting.rule import CellIsRule, FormulaRule
+    from openpyxl.worksheet.properties import PageSetupProperties
+    wb.properties.title, wb.properties.creator = "Тижневий звіт СБУ", "ЄІС «Сова»"
+    for ws in wb.worksheets:
+        ws.sheet_view.showGridLines = False
+        ws.sheet_view.zoomScale = 100
+        if ws.title in tab_colors:
+            ws.sheet_properties.tabColor = tab_colors[ws.title]
+        start = body_from.get(ws.title)
+        if start:
+            for r in range(start, ws.max_row + 1):
+                ws.row_dimensions[r].height = ws.row_dimensions[r].height or None
+                if (r - start) % 2:
+                    for c in ws[r]:
+                        if c.fill is None or c.fill.fgColor is None or c.fill.fill_type is None:
+                            c.fill = PatternFill("solid", fgColor=ZEBRA)
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.print_options.horizontalCentered = True
+        ws.page_margins.left = ws.page_margins.right = 0.4
+        ws.oddFooter.left.text, ws.oddFooter.right.text = "ЄІС «Сова» · СБУ", "Аркуш &P з &N"
+        ws.oddFooter.left.size = ws.oddFooter.right.size = 8
+    ok_fill, bad_fill = PatternFill("solid", fgColor=GREEN), PatternFill("solid", fgColor=RED)
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                v = c.value
+                if isinstance(v, str) and v.startswith("=IF(") and ("✅" in v or "❌" in v):
+                    ws.conditional_formatting.add(c.coordinate, FormulaRule(formula=[f'LEFT({c.coordinate},1)="✅"'], fill=ok_fill,
+                                                                             font=Font(bold=True, color="2E7D4F")))
+                    ws.conditional_formatting.add(c.coordinate, FormulaRule(formula=[f'LEFT({c.coordinate},1)="❌"'], fill=bad_fill,
+                                                                             font=Font(bold=True, color="B03A33")))
+                    c.alignment = CENTER
+
+
+def bars(ws, rng: str):
+    """Смужка-прогрес у клітинці (видно в Excel; Google Таблиці показують лише число)."""
+    from openpyxl.formatting.rule import DataBarRule
+    ws.conditional_formatting.add(rng, DataBarRule(start_type="num", start_value=0, end_type="max", color=GOLD2, showValue=True))
+
+
+def dashboard(s, totals: dict, lasts: dict, lead_from: int, lead_to: int, tops: list, depts: list):
+    """Права панель «Зведеної» (колонки J–N): картки показників, топ-5 тижня, діаграми. Таблиці зліва не змінюються."""
+    from openpyxl.chart import BarChart, PieChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    from openpyxl.chart.series import DataPoint
+    names = [v[0] for v in totals.values()]
+    paid = "+".join([f"COUNTIF('{nm}'!J6:J{lasts[d]},\">0\")" for d, (nm, _) in totals.items()] + [f'COUNTIF(G{lead_from}:G{lead_to},">0")'])
+    reps = "+".join([f"COUNTIF('{nm}'!E6:E{lasts[d]},\"Так\")" for d, (nm, _) in totals.items()]) or "0"
+    cards = [("💰 Фонд", "=D3", True), ("📤 Запрошено", "=E3", True), ("📊 Залишок", "=F3", True),
+             ("👥 З виплатою, осіб", "=" + paid, False), ("⚠ Активних доган", "=" + reps, False)]
+    for i, (label, f, money) in enumerate(cards):
+        col = 10 + i
+        h = s.cell(2, col, label)
+        h.font, h.fill, h.alignment = Font(name=FONT, bold=True, size=9, color=MUTED), PatternFill("solid", fgColor=DARK), CENTER
+        h.border = Border(top=Side(style="thick", color=GOLD), left=Side(style="thin", color=DARK), right=Side(style="thin", color=DARK))
+        v = s.cell(3, col, f)
+        v.font, v.fill, v.alignment = Font(name=FONT, bold=True, size=16, color=GOLD2), PatternFill("solid", fgColor=DARK), CENTER
+        v.border = Border(bottom=Side(style="thin", color=DARK), left=Side(style="thin", color=DARK), right=Side(style="thin", color=DARK))
+        v.number_format = MONEY if money else "0"
+    s.merge_cells("J4:N4")
+    # топ-5
+    for j, nm in enumerate(["🏆 Топ тижня", "Співробітник", "Відділ", "Бали", "До виплати ($)"]):
+        c = s.cell(5, 10 + j, nm)
+        c.font = Font(name=FONT, bold=True, size=10, color=GOLD2)
+        c.fill, c.alignment, c.border = PatternFill("solid", fgColor=HEAD), CENTER, HEAD_BOX
+    for i in range(5):
+        row = 6 + i
+        t = tops[i] if i < len(tops) else None
+        medal = ["🥇", "🥈", "🥉", "4", "5"][i]
+        vals = [medal, t[2], t[3], t[0], t[1]] if t else [medal, "—", "", None, None]
+        for j, v in enumerate(vals):
+            c = s.cell(row, 10 + j, v)
+            c.border, c.font = BOX, Font(name=FONT, size=10, color=INK, bold=j in (1, 4))
+            c.alignment = CENTER if j in (0, 2, 3) else (RIGHT if j == 4 else WRAP)
+            c.fill = PatternFill("solid", fgColor="FBF4E6" if i < 3 else "FFFFFF")
+        s.cell(row, 14).number_format = MONEY
+    # діаграми
+    n = len(names)
+    if n:
+        data = Reference(s, min_col=6, min_row=5, max_row=5 + n)
+        cats = Reference(s, min_col=1, min_row=6, max_row=5 + n)
+        bar = BarChart()
+        bar.type, bar.style, bar.title = "bar", 10, "До виплати по відділах, $"
+        bar.add_data(data, titles_from_data=True)
+        bar.set_categories(cats)
+        bar.legend = None
+        bar.y_axis.numFmt = '#,##0'
+        bar.y_axis.majorGridlines = None
+        ser = bar.series[0]
+        ser.graphicalProperties.solidFill = GOLD
+        ser.graphicalProperties.line.solidFill = GOLD
+        ser.dLbls = DataLabelList()
+        ser.dLbls.showVal = True
+        bar.width, bar.height = 17, max(6, 1.1 * n + 2)
+        s.add_chart(bar, "J13")
+        pie = PieChart()
+        pie.title = "Частка фонду"
+        pie.add_data(data, titles_from_data=True)
+        pie.set_categories(cats)
+        ps = pie.series[0]
+        for i, d in enumerate(list(totals)[:n]):
+            if d in DEPTS:
+                pt = DataPoint(idx=i)
+                pt.graphicalProperties.solidFill = f"{DEPTS[d]['color']:06X}"
+                ps.dPt.append(pt)
+        ps.dLbls = DataLabelList()
+        ps.dLbls.showPercent = True
+        pie.width, pie.height = 17, 8
+        s.add_chart(pie, f"J{13 + int(max(6, 1.1 * n + 2) * 2) + 2}")
+
+
+def money_col(ws, col: str, first: int, last: int):
+    """«До виплати»: ненульові — жирним зеленим, нулі — сірим «—»."""
+    from openpyxl.formatting.rule import CellIsRule
+    rng = f"{col}{first}:{col}{max(first, last)}"
+    ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThan", formula=["0"], font=Font(bold=True, color="2E7D4F")))
+    ws.conditional_formatting.add(rng, CellIsRule(operator="equal", formula=["0"], font=Font(color=MUTED)))
+
+
+def total_cell(c, big: bool = True):
+    c.font = Font(name=FONT, bold=True, size=12 if big else 10, color=DARK)
+    c.fill = PatternFill("solid", fgColor="F4EAD7")
+    c.alignment = Alignment(horizontal="right", vertical="center")
+
+
+DOC_PATHS = {"ЗВТ": "act", "РАП": "rap", "КФ": "cases", "АНК": "hr"}  # як на сайті (app.js DOC_PATHS)
+
+
+def doc_link(cell, no: str):
+    """Номер документа — посилання на нього в «Сові» (відкривається після входу)."""
+    pre, _, num = no.partition("-")
+    if pre not in DOC_PATHS or not num.isdigit():
+        return
+    path = DOC_PATHS[pre] if pre == "АНК" else f"{DOC_PATHS[pre]}/{int(num)}"
+    cell.value = f"{no} ↗"
+    cell.hyperlink = Hyperlink(ref=cell.coordinate, target=f"{config.SITE_URL.rstrip('/')}/#/{path}", tooltip=f"Відкрити {no} в ЄІС «Сова»")
+    cell.font = LINK
+
+
+def hint(cell, text: str):
+    """Підказка при наведенні на заголовок."""
+    from openpyxl.comments import Comment
+    cm = Comment(text, "ЄІС «Сова»")
+    cm.width, cm.height = 320, 110
+    cell.comment = cm
+
+
+def back(ws, cell_ref: str, merge: str | None = None):
+    if merge:
+        ws.merge_cells(merge)
+    c = ws[cell_ref]
+    button(c, "sheet", "⬅  До зведеної")
+    c.hyperlink = Hyperlink(ref=c.coordinate, location="'Зведена'!A1", display=c.value, tooltip="Повернутися на «Зведену»")
 
 
 def sheet_name(d: str) -> str:
@@ -178,9 +367,14 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
 
     # ---- «Докази»: спершу, щоб знати рядок кожної людини для посилань
     ev = wb.create_sheet("Докази")
-    title(ev, f"ДОКАЗИ ВИКОНАНОЇ РОБОТИ · {FACTION} · тиждень {week}", 11 + MAX_SHOTS)
+    title(ev, f"ДОКАЗИ ВИКОНАНОЇ РОБОТИ · {FACTION} · тиждень {week}", 10 + MAX_SHOTS)
+    back(ev, f"{get_column_letter(11 + MAX_SHOTS)}1")
     header(ev, 2, ["Дата", "Співробітник", "Static ID", "Відділ", "Вид роботи", "Кількість", "Балів за 1 дію", "Разом балів",
                    "Відкат / посилання", *[f"Скрін {i}" for i in range(1, MAX_SHOTS + 1)], "Опис", "№ звіту"])
+    hint(ev["G2"], "Скільки балів дає одна така дія за поточним прейскурантом «Сови».")
+    hint(ev["H2"], "Кількість × бали за 1 дію. Сіре тло — бали керівника за перевірку документів (1 б. за рішення, 2 б. за кейс-файл).")
+    hint(ev["I2"], "Кнопки відкривають відкат і скріни без входу в Discord чи «Сову» (постійні посилання).")
+    hint(ev[f"{get_column_letter(11 + MAX_SHOTS)}2"], "Номер документа. Натисніть — відкриється в ЄІС «Сова» (потрібен вхід).")
     first_row: dict[int, int] = {}
     r = 3
     order = sorted(people.values(), key=lambda p: (depts.index(p["dept"]) if p["dept"] in depts else 99, -p["rank"], p["sid"]))
@@ -199,12 +393,14 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
                    core.act_name(a), q, per, None, None, *[None] * MAX_SHOTS,
                    " · ".join(x for x in (a.get("subj") or "", a.get("note") or "") if x)[:500], f"ЗВТ-{a['id']:04d}"]
             cells(ev, r, row)
+            doc_link(ev.cell(r, 11 + MAX_SHOTS), f"ЗВТ-{a['id']:04d}")
             ev.cell(r, 1).number_format = "DD.MM HH:MM"
             ev.cell(r, 8).value = f"=F{r}*G{r}"
             if url.startswith(("http://", "https://")):
-                link(ev.cell(r, 9), url, url[:60])
+                video = any(h in url for h in ("youtu", "twitch", "streamable", "medal.tv", "rutube", "vk.com/video", "drive.google"))
+                link(ev.cell(r, 9), url, "▶  Відкат" if video else "🔗  Посилання", "video")
             for i, fid in enumerate(files[:MAX_SHOTS]):
-                link(ev.cell(r, 10 + i), await pub_file_url(fid), f"📎 скрін {i + 1}")
+                link(ev.cell(r, 10 + i), await pub_file_url(fid), f"🖼  Скрін {i + 1}", "shot")
             if len(files) > MAX_SHOTS:
                 ev.cell(r, 11 + MAX_SHOTS).value = f"(ще {len(files) - MAX_SHOTS} файли в «Сові») " + (ev.cell(r, 11 + MAX_SHOTS).value or "")
             if not url.startswith(("http://", "https://")) and not files:
@@ -215,15 +411,18 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
             cells(ev, r, [datetime.fromtimestamp(e["t"] / 1000, core.TZ).replace(tzinfo=None), p["name"], p["sid"], sheet_name(p["dept"]),
                           "Перевірка документа (бали керівника)", 1, e["pts"], None, "рішення в ЄІС «Сова»", *[None] * MAX_SHOTS,
                           e["what"], e["no"]], GREY)
+            doc_link(ev.cell(r, 11 + MAX_SHOTS), e["no"])
             ev.cell(r, 1).number_format = "DD.MM HH:MM"
             ev.cell(r, 8).value = f"=F{r}*G{r}"
             r += 1
     ev.freeze_panes = "C3"
     ev.auto_filter.ref = f"A2:{get_column_letter(11 + MAX_SHOTS)}{max(3, r - 1)}"
-    widths(ev, [12, 22, 10, 12, 30, 10, 11, 11, 34, *[13] * MAX_SHOTS, 40, 11])
+    widths(ev, [12, 22, 10, 12, 30, 10, 11, 11, 17, *[14] * MAX_SHOTS, 40, 11])
 
     # ---- аркуші відділів
     totals: dict[str, tuple[str, int]] = {}
+    lasts: dict[str, int] = {}
+    tops: list[tuple] = []
     for dep in depts:
         if dep == "lead":
             continue
@@ -238,10 +437,20 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         last = 5 + max(1, len(crew))
         cells(sh, 3, [FACTION, name, f"{rank_name(chief['rank'])} {chief['name']}" if chief else "вакантно", week, None, None, rate,
                       f"=SUM(H6:H{last})", f'=COUNTIFS(B6:B{last},"<>",E6:E{last},"Ні")', f"=SUM(J6:J{last})", None])
-        inner(sh.cell(3, 5), "Докази", "A2", "аркуш «Докази» (фільтр за відділом)")
+        inner(sh.cell(3, 5), "Докази", "A2", "📂  Усі докази відділу")
         sh.cell(3, 7).number_format = sh.cell(3, 10).number_format = MONEY
+        for col in (7, 8, 9, 10):
+            total_cell(sh.cell(3, col), col in (8, 10))
+        sh.row_dimensions[3].height = 36
+        back(sh, "A4", "A4:B4")
+        sh.row_dimensions[4].height = 24
         header(sh, 5, ["№", "Ім'я Прізвище", "Static ID", "Звання / Посада", "Активна догана?", "Звіт (докази)", "Що зроблено (коротко)",
                        "Набрано балів", "Ціна 1 балу ($)", "До виплати ($)", "Коментар"])
+        hint(sh["E5"], "«Так» — активна догана чи сувора догана протягом тижня: премія 0 $ (п. 1.2). Можна змінити зі списку.")
+        hint(sh["F5"], "Кнопка веде до рядків цієї людини на аркуші «Докази»: відкати, скріни, номери звітів.")
+        hint(sh["H5"], "Сума балів за підтверджені звіти тижня + бали керівника за перевірку документів (від Заступника начальника відділу).")
+        hint(sh["I5"], f"Ціна одного балу за налаштуваннями відомості: {rate} $. Однакова для всіх — це не виплата.")
+        hint(sh["J5"], "Сума з відомості премій «Сови»: бали × ціна балу, з урахуванням порогу, ліміту категорії та фонду. Активна догана — 0 $.")
         for i, p in enumerate(crew, 1):
             row = 5 + i
             mine = by_person.get(p["sid"], [])
@@ -265,18 +474,30 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
             cells(sh, row, [i, p["name"], p["sid"], rank_name(p["rank"]), "Так" if rep else "Ні", None, done or "—", points, rate,
                             pr.get("amount", 0), note], RED if rep else (GREY if not points else None))
             if p["sid"] in first_row:
-                inner(sh.cell(row, 6), "Докази", f"A{first_row[p['sid']]}", "→ докази")
+                inner(sh.cell(row, 6), "Докази", f"A{first_row[p['sid']]}", "📎  Докази")
             sh.cell(row, 9).number_format = sh.cell(row, 10).number_format = MONEY
+            if points:
+                tops.append((points, pr.get("amount", 0), p["name"], name))
+        money_col(sh, "J", 6, last)
+        bars(sh, f"H6:H{last}")
+        sh.auto_filter.ref = f"A5:K{last}"
+        for rr in range(6, last + 1):
+            sh.cell(rr, 1).alignment = sh.cell(rr, 5).alignment = sh.cell(rr, 6).alignment = CENTER
+            sh.cell(rr, 8).alignment = CENTER
+            sh.cell(rr, 8).font = Font(name=FONT, bold=True, size=10, color=INK)
+            if sh.cell(rr, 5).value == "Так":
+                sh.cell(rr, 5).font = Font(name=FONT, bold=True, size=10, color="B03A33")
         dv = DataValidation(type="list", formula1='"Ні,Так"', allow_blank=True)
         sh.add_data_validation(dv)
         dv.add(f"E6:E{max(6, last)}")
         sh.freeze_panes = "C6"
         widths(sh, [6, 24, 11, 24, 12, 14, 42, 12, 13, 15, 30])
         totals[dep] = (name, len(crew))
+        lasts[dep] = last
 
     # ---- «Зведена»
     s = summary
-    title(s, "ЗВЕДЕНА ТИЖНЕВА ТАБЛИЦЯ ФРАКЦІЇ", 7, FACTION)
+    title(s, "ЗВЕДЕНА ТИЖНЕВА ТАБЛИЦЯ ФРАКЦІЇ", 14, FACTION)
     header(s, 2, ["Фракція", "Лідер фракції", "Тиждень", "Ліміт фонду ($)", "Запрошено всього ($)", "Залишок / Переліміт ($)", "Статус ліміту"])
     n = len(totals)
     lead_rows = [p for p in order if p["dept"] == "lead"]
@@ -287,6 +508,8 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
     sova_total = sum(int(x.get("amount", 0) or 0) for x in pay.values())
     for col in (4, 5, 6):
         s.cell(3, col).number_format = MONEY
+        total_cell(s.cell(3, col))
+    s.row_dimensions[3].height = 36
     header(s, 5, ["Відділ / Сектор", "Начальник відділу", "Аркуш відділу (Табл. №2)", "Особового складу", "Разом балів",
                   "До виплати по відділу ($)", "Примітка Лідера та Куратора"])
     for i, (dep, (name, cnt)) in enumerate(totals.items()):
@@ -294,10 +517,15 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         crew = [p for p in order if p["dept"] == dep]
         chief = next((p for p in crew if p["rank"] == 12), None) or next((p for p in crew if p["rank"] == 11), None)
         cells(s, row, [name, f"{rank_name(chief['rank'])} {chief['name']}" if chief else "вакантно", None, cnt, f"='{name}'!H3", f"='{name}'!J3", None])
-        inner(s.cell(row, 3), name, "A1", f"→ аркуш «{name}»")
+        inner(s.cell(row, 3), name, "A1", f"📋  Відкрити {name}")
         s.cell(row, 6).number_format = MONEY
+        s.cell(row, 4).alignment = s.cell(row, 5).alignment = CENTER
+        s.cell(row, 1).font = Font(name=FONT, bold=True, size=10, color=INK)
+    money_col(s, "F", 6, 5 + max(1, n))
     r = 6 + n + 1
     s.merge_cells(start_row=r, start_column=1, end_row=r, end_column=8)
+    s.cell(r, 1).fill = PatternFill("solid", fgColor="F4EAD7")
+    s.row_dimensions[r].height = 24
     s.cell(r, 1, "👑 КЕРІВНИЦТВО (Голова й Заступники): «До виплати» — з відомості «Сови» (входить у «Запрошено всього»); «Сума Куратора» заповнює Куратор").font = Font(bold=True, color=DARK)
     header(s, r + 1, ["Посада", "Ім'я Прізвище", "Static ID", "Звіт за тиждень", "Коротко про роботу", "Бали", "До виплати ($)", "Сума Куратора ($)"], GOLD)
     for i, p in enumerate(lead_rows):
@@ -314,14 +542,17 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
         cells(s, row, [rank_name(p["rank"]), p["name"], p["sid"], None, done or "—", pr.get("pts", fresh) if d["sheet"] else fresh,
                        pr.get("amount", 0), None])
         if p["sid"] in first_row:
-            inner(s.cell(row, 4), "Докази", f"A{first_row[p['sid']]}", "→ докази")
+            inner(s.cell(row, 4), "Докази", f"A{first_row[p['sid']]}", "📎  Докази")
         s.cell(row, 7).number_format = s.cell(row, 8).number_format = MONEY
     chk = lead_to + 2
     cells(s, chk, ["Перевірка", "Разом у «Сові» ($)", sova_total, "Разом у файлі ($)", "=E3", "Різниця ($)", f"=E{chk}-C{chk}",
                    f'=IF(G{chk}=0,"✅ Збігається з «Совою»","❌ Розбіжність — перевірте аркуші")'], GREY)
     for col in (3, 5, 7):
         s.cell(chk, col).number_format = MONEY
-    s.cell(chk, 1).font = Font(bold=True)
+    s.cell(chk, 1).font = Font(name=FONT, bold=True, size=10, color=INK)
+    for col in (3, 5, 7):
+        total_cell(s.cell(chk, col), False)
+    s.row_dimensions[chk].height = 28
     note_row = chk + 2
     s.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=8)
     src = f"відомість ВП-{d['sheet']['id']:04d} ({bonus.STATUS.get(d['sheet']['status'], d['sheet']['status'])})" if d["sheet"] else \
@@ -329,9 +560,27 @@ async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
     s.cell(note_row, 1, f"ℹ️ Суми — {src}: {rate} $ за бал, поріг {c.get('min_pts', 0)} б., активна догана — 0 $. "
                         f"Сформовано ЄІС «Сова» {datetime.now(core.TZ):%d.%m.%Y %H:%M}. Посилання на скріни постійні й відкриваються без входу.").alignment = WRAP
     s.row_dimensions[note_row].height = 45
+    s.cell(note_row, 1).font = Font(name=FONT, italic=True, size=9, color=MUTED)
+    hint(s["E2"], "Сума «До виплати» всіх відділів + керівництва з відомості премій «Сови».")
+    hint(s["F2"], "Ліміт фонду мінус запрошено. Від'ємне — переліміт.")
+    hint(s["E5"], "Сума балів відділу: звіти тижня + бали керівників за перевірку документів.")
+    hint(s["F5"], "Сума «До виплати» з аркуша відділу.")
+    hint(s[f"A{chk}"], "Звірка: загальна сума у файлі має дорівнювати сумі відомості в «Сові». Якщо ❌ — хтось змінив цифри вручну.")
     s.freeze_panes = "A6"
-    widths(s, [20, 28, 26, 18, 34, 22, 28, 24])
+    widths(s, [20, 28, 26, 18, 34, 22, 28, 24, 3, 17, 24, 17, 17, 17])
+    dashboard(s, totals, lasts, lead_from, lead_to, sorted(tops, key=lambda t: (-t[0], -t[1]))[:5], depts)
 
+    for rr in range(3, ev.max_row + 1):
+        for col in (3, 6, 7, 8):
+            ev.cell(rr, col).alignment = CENTER
+        ev.cell(rr, 8).font = Font(name=FONT, bold=True, size=10, color=INK)
+    tabs = {"Зведена": GOLD, "Докази": "6F9FD6"}
+    for dep in depts:
+        if dep in DEPTS:
+            tabs[sheet_name(dep)] = f"{DEPTS[dep]['color']:06X}"
+    polish(wb, tabs, {**{sheet_name(dep): 6 for dep in depts if dep != "lead"}, "Докази": 3})
+    from openpyxl.workbook.properties import CalcProperties
+    wb.calculation = CalcProperties(fullCalcOnLoad=True)  # формули й діаграми перераховуються одразу при відкритті
     wb.move_sheet("Докази", offset=len(wb.sheetnames) - 1 - wb.sheetnames.index("Докази"))  # порядок: зведена → відділи → докази
     buf = io.BytesIO()
     wb.save(buf)
