@@ -1356,6 +1356,12 @@ async def attempts_grade(request):
     return web.json_response(await library.grade(u, int(request.match_info["id"]), b.get("points") or {}, str(b.get("note") or "")))
 
 
+@routes.post("/api/attempts/{id}/reset-cd")
+async def attempts_reset_cd(request):
+    u = await kb_auth(request)
+    return web.json_response(await library.reset_cd(u, int(request.match_info["id"])))
+
+
 @routes.post("/api/attempts/{id}/delete")
 async def attempts_delete(request):
     u = await kb_auth(request)
