@@ -119,6 +119,37 @@ async def _reachable() -> tuple[bool, str]:
         return False, type(e).__name__
 
 
+async def run_named():
+    """Постійний тунель: адреса не змінюється, DNS уже є — після перезапуску бот на зв'язку за секунди.
+    Токен передається через змінну середовища (не видно в списку процесів)."""
+    global current_url, _proc, _url_since
+    import os
+    asyncio.create_task(heartbeat())
+    log.info("Відкритий ключ ретранслятора: %s", public_key_b64())
+    url = "https://" + config.TUNNEL_HOST.removeprefix("https://").strip("/")
+    while True:
+        try:
+            await asyncio.to_thread(ensure_binary)
+            proc = _proc = await asyncio.create_subprocess_exec(
+                str(BIN), "tunnel", "--no-autoupdate", "run",
+                env={**os.environ, "TUNNEL_TOKEN": config.TUNNEL_TOKEN},
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            async for line in proc.stderr:
+                text = line.decode(errors="ignore")
+                if "Registered tunnel connection" in text and current_url != url:
+                    current_url, _url_since = url, time.time()
+                    log.info("Постійний тунель: %s", url)
+                    asyncio.create_task(announce(url))
+                elif " ERR " in text and "token" in text.lower():
+                    log.warning("Постійний тунель: %s", text.strip()[:200])
+            await proc.wait()
+            log.warning("cloudflared (постійний тунель) завершився (код %s), перезапуск за 10 с", proc.returncode)
+        except Exception:
+            log.exception("Постійний тунель не запустився")
+        current_url = _proc = None
+        await asyncio.sleep(10)
+
+
 async def watchdog():
     fails = 0
     while True:
@@ -147,6 +178,8 @@ async def run():
     global current_url, _proc, _url_since
     if config.TUNNEL != "1":
         return
+    if config.TUNNEL_TOKEN and config.TUNNEL_HOST:
+        return await run_named()
     asyncio.create_task(heartbeat())
     asyncio.create_task(watchdog())
     log.info("Відкритий ключ ретранслятора: %s", public_key_b64())

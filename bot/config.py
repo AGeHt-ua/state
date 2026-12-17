@@ -35,6 +35,10 @@ BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 # Тунель Cloudflare + ретранслятор (Cloudflare Worker) — постійна HTTPS-адреса для сайту
 TUNNEL = env("SOVA_TUNNEL", "1")
+# Постійний (іменований) тунель Cloudflare: токен з Zero Trust → Tunnels і його адреса (напр. sova-api.family-castro.fun).
+# Без них — тимчасовий *.trycloudflare.com, адреса якого після кожного перезапуску реєструється 5–7 хв.
+TUNNEL_TOKEN = env("TUNNEL_TOKEN", "")
+TUNNEL_HOST = env("TUNNEL_HOST", "sova-api.family-castro.fun")  # діє лише разом з TUNNEL_TOKEN
 RELAY_URL = env("RELAY_URL", "https://sova.d-f-12339.workers.dev")
 # Спільний ключ із сервером CASTRO CONTROL (оголошення на екрани СБУ, див. castro_link.py); той самий — у секреті
 # SOVA_API_SECRET Worker'а auth.family-castro.fun. Без нього «Оголошення» в програмі нікому не відкриваються.
