@@ -1713,7 +1713,16 @@ async def weekly_excel(request):
         offset = int(request.query.get("offset", "1"))
     except ValueError:
         offset = 1
-    data, name = await weekly_xlsx.build(offset)
+    week = None
+    if request.query.get("bonus"):  # Excel за тиждень конкретної відомості премій (ВП-…)
+        try:
+            row = await db.one("SELECT week FROM bonuses WHERE id=?", int(request.query["bonus"]))
+        except ValueError:
+            row = None
+        if not row:
+            raise Fail("Відомість не знайдено.", 404)
+        week = row["week"]
+    data, name = await weekly_xlsx.build(offset, week)
     await db.audit(u["sid"], "Вивантажено тижневий звіт Excel", None, name)
     return web.Response(body=data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})

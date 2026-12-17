@@ -31,9 +31,7 @@ function listView(d) {
     поріг ${c.min_pts} б. набрали <b>${n.reached}</b> (найбільше — ${n.best} б.), разом до виплати ≈ <b>${$$(n.total)}</b>.
     ${n.reached ? "" : ` Премія нараховується лише тим, хто набрав за тиждень щонайменше ${c.min_pts} балів, тому зараз суми нульові. Поріг змінює Голова у вкладці «Ліміти».`}
     ${n.wait ? ` Ще ${n.wait} звітів чекають перевірки — бали з них зарахуються лише після підтвердження.` : ""}</div>` : "";
-  const xl = S.ME().me.rank >= 14 ? `<span class="bn-xl"><select class="i" id="bn-xlw">${[1, 0, 2, 3, 4].map((o) => `<option value="${o}">${["Поточний тиждень", "Минулий тиждень", "2 тижні тому", "3 тижні тому", "4 тижні тому"][o]}</option>`).join("")}</select>
-    <button class="btn" data-a="bnxlsx" title="Зведена фракції, аркуші відділів і докази з публічними посиланнями — один файл">⬇ Excel за тиждень</button></span>` : "";
-  return hint + `<div class="bn-actions"><button class="btn gold" data-a="bnnew" data-o="1">Сформувати за минулий тиждень</button><button class="btn" data-a="bnnew" data-o="0">За поточний тиждень</button>${xl}</div>
+  return hint + `<div class="bn-actions"><button class="btn gold" data-a="bnnew" data-o="1">Сформувати за минулий тиждень</button><button class="btn" data-a="bnnew" data-o="0">За поточний тиждень</button></div>
     ${d.list.length ? `<div class="docs">${d.list.map((s) => `<article class="doc st-${s.status === "paid" ? "ok" : s.status === "draft" ? "wait" : "info"}" data-a="bnopen" data-id="${s.id}" style="cursor:pointer">
       <div class="doc-no"><b>ВП-${String(s.id).padStart(4, "0")}</b><span>${fmtDT(s.updated)}</span></div>
       <div class="doc-main"><div class="doc-title">Відомість преміювання · тиждень ${esc(s.label)}</div><div class="doc-line">Премійовано: ${s.count} осіб</div></div>
@@ -84,7 +82,7 @@ function docView(s) {
     ${edit ? '<button class="btn" data-a="bnrecalc">↻ Перерахувати з балів</button><button class="btn" data-a="bnsave">Зберегти зміни</button><button class="btn gold" data-a="bnmove" data-to="sent">Подати куратору</button><button class="btn bad" data-a="bndelete">🗑 Видалити</button>' : ""}
     ${s.status === "sent" ? '<button class="btn" data-a="bnmove" data-to="draft">Повернути на доопрацювання</button>' + (r.finalize ? '<button class="btn ok" data-a="bnmove" data-to="approved">Схвалено куратором</button>' : "") : ""}
     ${s.status === "approved" && r.finalize ? '<button class="btn gold" data-a="bnmove" data-to="paid">Позначити виплаченим</button>' : ""}
-    <button class="btn" data-a="bncopy">⧉ Звіт для куратора</button><button class="btn" data-a="bntxt" title="Файл для ігрового планшета «Масові премії»: статік;сума;коментар">⬇ Файл для планшета</button><button class="btn gold" data-a="bnpdf">⬇ PDF</button>${s.status !== "draft" ? S.docImgBtn("bn", s.id) : ""}</div>
+    <button class="btn" data-a="bncopy">⧉ Звіт для куратора</button><button class="btn" data-a="bntxt" title="Файл для ігрового планшета «Масові премії»: статік;сума;коментар">⬇ Файл для планшета</button><button class="btn gold" data-a="bnpdf">⬇ PDF</button>${S.ME().me.rank >= 14 ? `<button class="btn" data-a="bnxlsx" title="Зведена фракції, аркуші відділів і докази з публічними посиланнями за тиждень цієї відомості">⬇ Excel за тиждень</button>` : ""}${s.status !== "draft" ? S.docImgBtn("bn", s.id) : ""}</div>
     ${edit ? `<div class="bn-tag">${S.tagSelect('id="bn-tag"', "")}</div>` : ""}`;
   return bar + `<div class="kd-wrap"><div class="kd bn-doc">
     <div class="kd-grif g-dsk">ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</div>
@@ -130,11 +128,11 @@ Object.assign(S.actions, {
   bnopen: (b) => { st.id = +b.dataset.id; S.render(); scrollTo(0, 0); },
   bnback: () => { st.id = null; st.tab = "list"; S.render(); },
   bnxlsx: (b) => busy(b, async () => {
-    const o = +(document.getElementById("bn-xlw")?.value ?? 1);
-    const blob = await call(`/api/reports/weekly.xlsx?offset=${o}`, { blob: true });
+    const s = S.cache.bonus;
+    const blob = await call(`/api/reports/weekly.xlsx?bonus=${s.id}`, { blob: true });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `SBU_zvit_tyzhden_${o === 0 ? "potochnyi" : o + "-tomu"}.xlsx`;
+    a.download = `SBU_zvit_VP-${String(s.id).padStart(4, "0")}_${s.label.replace(/[^\d.–-]/g, "")}.xlsx`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast("Excel сформовано");
   }),
