@@ -203,12 +203,16 @@ async def issue(u: dict, b: dict) -> dict:
         raise Fail("Некоректна сума штрафу.")
     if kind == "fine" and not fine:
         raise Fail("Вкажіть суму штрафу.")
+    files = [str(f)[:40] for f in (b.get("files") or []) if isinstance(f, str) and f][:10]  # докази: скріни/відео у сховищі «Сови»
+    evidence = str(b.get("evidence") or "").strip()[:500]
+    if evidence and not evidence.startswith(("http://", "https://")):
+        raise Fail("Посилання на докази має починатися з http:// або https://.")
     t = now_ms()
     expires = t + kind_days(kind) * DAY if kind_days(kind) else None
     h = [{"t": t, "sid": u["sid"], "name": u["name"], "action": "issue"}]
-    oid = await db.run("INSERT INTO discipline(sid,dept,kind,violation,reason,fine,status,issued_by,issued,expires,history,inspection) "
-                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", target["sid"], target["dept"], kind, v[0], reason, fine, "active", u["sid"], t, expires,
-                       json.dumps(h, ensure_ascii=False), insp["id"] if insp else None)
+    oid = await db.run("INSERT INTO discipline(sid,dept,kind,violation,reason,fine,status,issued_by,issued,expires,history,inspection,files,evidence) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", target["sid"], target["dept"], kind, v[0], reason, fine, "active", u["sid"], t, expires,
+                       json.dumps(h, ensure_ascii=False), insp["id"] if insp else None, json.dumps(files), evidence or None)
     o = await get(oid)
     if insp:  # наказ на резолюції Голови — це й затвердження висновку
         res = insp.get("resolution") if insp["status"] == "closed" else json.dumps(
@@ -328,6 +332,7 @@ async def ns_embed(o: dict, target: dict | None) -> discord.Embed:
         ("Штраф", f"**${o['fine']:,}**".replace(",", " ") if o["fine"] else None),
         ("Діє до", style.when(o["expires"]) if o["expires"] else None),
         ("Скарга", ({"cancel": "задоволено", "uphold": "відхилено"}.get(ap.get("decision")) or "на розгляді Голови СБУ") if ap else None),
+        ("Докази", await core.materials(o.get("evidence"), json.loads(o.get("files") or "[]")) or None, False),
         ("Підстава", f"Службова перевірка СП-{insp['id']:04d}" if insp else None),
         ("Матеріали", await core.materials(None, json.loads(insp["files"] or "[]")) if insp else None, False),
     ])
@@ -343,6 +348,8 @@ async def journal(o: dict, target: dict | None, u: dict, label: str, tag: str | 
     await docpost.journal("ns", o["id"], await core.channel("disc"), e, users=await docpost.people(o["issued_by"], o["sid"]), tag=tag,
                           roles=docpost.key_roles("order") if first and u["rank"] >= 14 else None,
                           ping=None if first else f"🔔 {label}.")
+    if first:  # копія наказу в окремий канал; картинка аркуша додасться в обидва повідомлення
+        await docpost.copy("ns", o["id"], await core.channel("disc:copy"))
 
 
 async def alert_three(target: dict, reps: list[dict]):
@@ -575,6 +582,7 @@ async def background(sid: int) -> dict:
 def out(o: dict, people: dict) -> dict:
     v = VMAP.get(o["violation"], VMAP["other"])
     return {**{k: o[k] for k in ("id", "sid", "dept", "kind", "violation", "reason", "fine", "status", "issued", "expires", "appeal", "history")},
+            "files": json.loads(o.get("files") or "[]"), "evidence": o.get("evidence") or "",
             "violationText": v[1], "kindName": KINDS[o["kind"]][0], "active": active(o), "target": people.get(o["sid"]), "issuer": people.get(o["issued_by"])}
 
 

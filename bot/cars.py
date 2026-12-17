@@ -7,10 +7,12 @@
 - Внутрішній статут СБУ, р. VII: заборонено зберігати табельне майно в особистому транспорті.
 - Закон про Державні документи, ст. 16–17: керувати можна лише з посвідченням водія відповідної категорії.
 
-Подає будь-який співробітник; затверджують Начальник управління, Заступник Голови й Голова СБУ
-(поріг — «car_approve» в адмін-панелі → Права). Затверджений запис отримує номер свідоцтва ОТ-0001."""
+Подає будь-який співробітник; затверджують лише Заступник Голови й Голова СБУ (звання 14+; «car_approve» в адмін-панелі
+може підняти поріг, але не нижче 14). Затверджений запис отримує номер свідоцтва ОТ-0001 і дублюється в канал Discord
+«cars:approved» (лише погоджені; анулювання оновлює ту саму картку)."""
 import asyncio
 import functools
+import io
 import json
 import logging
 
@@ -51,8 +53,11 @@ def can_submit(u: dict) -> bool:
     return u["rank"] >= 1 and not u.get("curator_ro") and u["dept"] not in ("curator", "prosecutor")
 
 
+APPROVE_MIN = 14  # Заступник Голови та Голова СБУ — нижче не опускається навіть з адмін-панелі
+
+
 def can_approve(u: dict) -> bool:
-    return u["rank"] >= ov.P("car_approve") and not u.get("curator_ro")
+    return u["rank"] >= max(APPROVE_MIN, ov.P("car_approve")) and not u.get("curator_ro")
 
 
 def rights(u: dict) -> dict:
@@ -205,7 +210,7 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
     x = c["data"]
     if action in ("approve", "reject"):
         if not can_approve(u):
-            raise Fail("Затверджують реєстрацію Начальник управління, Заступник Голови та Голова СБУ.", 403)
+            raise Fail("Затверджують реєстрацію лише Заступник Голови та Голова СБУ.", 403)
         if c["status"] != "wait":
             raise Fail("Заявку вже розглянуто.")
         if action == "reject" and not note:
@@ -219,6 +224,8 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
         await db.audit(u["sid"], "Зареєстровано особистий транспорт" if st == "ok" else "Відмовлено в реєстрації транспорту",
                        c["owner"], f"{c['no']} · {x['model']} · {x['plate']}" + (f" · {note}" if note else ""))
         await journal(c)
+        if st == "ok":
+            await publish(c)
         await tell_owner(c, u, note)
     elif action == "revoke":
         if not (mine or can_approve(u)) or c["status"] != "ok":
@@ -229,6 +236,7 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
         c = await get(c["id"], u)
         await db.audit(u["sid"], "Анульовано реєстрацію особистого транспорту", c["owner"], f"{c['no']} · {x['plate']}" + (f" · {note}" if note else ""))
         await journal(c)
+        await publish(c)
         if not mine:
             await tell_owner(c, u, note)
     elif action == "delete":
@@ -236,6 +244,7 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
             raise Fail("Видалити можна власну заявку, відмову чи анульований запис; зареєстрований — лише керівництво.", 403)
         await db.run("UPDATE cars SET status='deleted', history=?, updated=? WHERE id=?", _hist(c, u, "delete", note), now_ms(), c["id"])
         await db.audit(u["sid"], "Видалено запис реєстру транспорту", c["owner"], f"№{c['id']} · {x['plate']}")
+        await unpublish(c)
         return {"ok": True}
     else:
         raise Fail("Невідома дія.")
@@ -286,6 +295,72 @@ async def journal(c: dict, ping: bool = False):
         await db.run("UPDATE cars SET msg=? WHERE id=?", str(m.id), c["id"])
     except Exception as err:
         log.warning("Реєстр транспорту: картка №%s не надіслана: %s", c["id"], err)
+
+
+async def publish(c: dict):
+    """Погоджене авто — окрема картка в каналі «cars:approved». Лише після затвердження Заступником Голови / Головою;
+    анулювання оновлює ту саму картку. Збій Discord не скасовує рішення на сайті."""
+    try:
+        if c["status"] not in ("ok", "revoked"):
+            return
+        if c["status"] == "revoked" and not c.get("pub_msg"):
+            return  # картку не публікували — нема що оновлювати
+        ch = await core.channel("cars:approved")
+        if not ch:
+            return
+        e = await embed(c)
+        if c.get("pub_msg"):
+            try:
+                m = await ch.fetch_message(int(c["pub_msg"]))
+                await m.edit(embed=e)
+                return
+            except (discord.HTTPException, ValueError):
+                if c["status"] != "ok":
+                    return
+        m = await ch.send(embed=e, view=style.site_view(), allowed_mentions=discord.AllowedMentions.none())
+        await db.run("UPDATE cars SET pub_msg=? WHERE id=?", str(m.id), c["id"])
+    except Exception as err:
+        log.warning("Реєстр транспорту: картка №%s у канал погоджених не надіслана: %s", c["id"], err)
+
+
+async def set_image(cid: int, pages: list[bytes]) -> bool:
+    """Картинка свідоцтва ОТ-… (аркуш А4, намальований сайтом після погодження чи анулювання) — у картку в каналі погоджених."""
+    c = await get(cid)
+    if c["status"] not in ("ok", "revoked") or not pages:
+        return False
+    data = bytes(pages[0])
+    ext = "png" if data[:4] == bytes((0x89, 0x50, 0x4E, 0x47)) else "jpg" if data[:3] == bytes((0xFF, 0xD8, 0xFF)) else None
+    if not ext:
+        raise Fail("Картинка документа має бути PNG або JPEG.")
+    ch = await core.channel("cars:approved")
+    if not ch:
+        return False
+    name = f"OT-{c['id']:04d}-svidotstvo.{ext}"  # латиниця: з кирилицею в імені Discord інколи не показує вкладення
+    e = await embed(c)
+    e.set_image(url=f"attachment://{name}")
+    f = discord.File(io.BytesIO(data), filename=name)
+    if c.get("pub_msg"):
+        try:
+            m = await ch.fetch_message(int(c["pub_msg"]))
+            await m.edit(embed=e, attachments=[f])
+            return True
+        except (discord.HTTPException, ValueError):
+            if c["status"] != "ok":
+                return False
+            f = discord.File(io.BytesIO(data), filename=name)
+    m = await ch.send(embed=e, file=f, view=style.site_view(), allowed_mentions=discord.AllowedMentions.none())
+    await db.run("UPDATE cars SET pub_msg=? WHERE id=?", str(m.id), c["id"])
+    return True
+
+
+async def unpublish(c: dict):
+    """Запис видалено — прибираємо його картку з каналу погоджених."""
+    try:
+        ch = await core.channel("cars:approved") if c.get("pub_msg") else None
+        if ch:
+            await (await ch.fetch_message(int(c["pub_msg"]))).delete()
+    except Exception as err:
+        log.warning("Реєстр транспорту: картку №%s з каналу погоджених не видалено: %s", c["id"], err)
 
 
 async def tell_owner(c: dict, actor: dict, note: str):

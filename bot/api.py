@@ -1050,6 +1050,7 @@ DOC_IMAGE_RIGHTS = {
     "fin": lambda u, i: finance.can_view(u),
     "pet": lambda u, i: _pet_ok(u, i),
     "bn": lambda u, i: bonus.can_manage(u) or bonus.can_finalize(u) or bool(u.get("curator")),
+    "car": lambda u, i: cars.can_approve(u),  # свідоцтво ОТ-… — у канал погоджених авто
 }
 
 
@@ -1089,7 +1090,7 @@ async def doc_image(request):
         # браузер закрили чи зник інтернет посеред завантаження — не помилка бота; картинку можна перемалювати кнопкою на сайті
         log.info("Картинка документа %s-%s: з'єднання обірвалося під час завантаження", kind, did)
         raise Fail("З'єднання обірвалося під час завантаження картинки.", 400)
-    ok = await docpost.set_image(kind, did, pages, f"{kind}-{did}")
+    ok = await (cars.set_image(did, pages) if kind == "car" else docpost.set_image(kind, did, pages, f"{kind}-{did}"))
     return web.json_response({"ok": ok})
 
 

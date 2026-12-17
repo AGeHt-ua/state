@@ -1,5 +1,5 @@
 /* База даних → «Особистий транспорт»: реєстр авто співробітників (ОТ-0001…). Заявка з фото → затвердження
-   Начальником управління, Заступником Голови або Головою СБУ → свідоцтво. Підстави: п. 1.28 Заборон СБУ
+   Заступником Голови або Головою СБУ → свідоцтво. Підстави: п. 1.28 Заборон СБУ
    (патрулювання на особистому авто — лише після затвердження), ст. 20 Дорожнього кодексу, р. VII Внутрішнього статуту.
    Підключається після kb.js. */
 (() => {
@@ -54,6 +54,12 @@ async function printHtml(c) {
   }
   return html;
 }
+// свідоцтво → картка в каналі погоджених авто (Discord); тихо — якщо не вийде, там лишається текстова картка
+async function carImage(id) {
+  try { const c = await call(`/api/cars/${id}`); return await S.docImage("car", id, S.a4(await printHtml(c), c.no, { bare: true })); }
+  catch (e) { console.warn("Картинка свідоцтва", e); return false; }
+}
+S.docImageFns.car = carImage;
 const docName = (c) => `${c.status === "ok" || c.status === "revoked" ? c.no : "Заявка_" + c.id}_Свідоцтво_${c.data.model || ""}_${c.data.plate || ""}`;
 
 const pic = (fid, cls = "") => `<div class="car-pic ${cls}${fid ? "" : " none"}">${fid ? `<img class="car-img" data-fid="${esc(fid)}" alt="">` : ""}<span>🚗</span></div>`;
@@ -76,7 +82,7 @@ async function listView() {
       <input class="i prot-q" id="car-q" placeholder="Пошук: номер, марка, колір, власник, жетон…" value="${esc(st.q)}">
       ${R.submit ? '<button class="btn gold" data-a="carnew">+ Зареєструвати авто</button>' : ""}</div>
     <p class="note">Особистий автомобіль можна використовувати на службі (патрулювання, виїзди, негласні заходи) лише після затвердження
-      Начальником управління, Заступником Голови або Головою СБУ (п. 1.28 Заборон СБУ). Зареєстровані авто бачать усі співробітники.</p>
+      Заступником Голови або Головою СБУ (п. 1.28 Заборон СБУ). Зареєстровані авто бачать усі співробітники.</p>
     <div class="car-filter">${tabs.map(([k, l, c]) => `<button class="${st.f === k ? "on" : ""}" data-a="carf" data-v="${k}">${l}${c ? `<em>${c}</em>` : ""}</button>`).join("")}</div>
     ${items.length ? `<div class="car-grid" id="car-list">${items.map((c) => { const x = c.data, o = c.ownerUser || {};
       const key = [c.no, x.plate, x.model, x.color, o.name, c.owner, o.callsign].join(" ").toLowerCase();
@@ -130,6 +136,7 @@ async function docView(id) {
     c.status === "wait" && R.approve && `<button class="btn ok" data-a="carx" data-x="approve">✔ Затвердити</button><button class="btn bad" data-a="carx" data-x="reject">✖ Відмовити…</button>`,
     mine && (c.status === "wait" || c.status === "rej") && `<button class="btn" data-a="caredit">${c.status === "rej" ? "Виправити й подати знову" : "Редагувати"}</button>`,
     c.status === "ok" && (mine || R.approve) && `<button class="btn bad" data-a="carx" data-x="revoke">Анулювати…</button>`,
+    (c.status === "ok" || c.status === "revoked") && R.approve && S.docImgBtn("car", c.id),
     ((mine && c.status !== "ok") || R.approve) && `<button class="btn bad" data-a="carx" data-x="delete">🗑</button>`,
   ].filter(Boolean).join("");
   const W = { create: "Подано заявку", edit: "Заявку змінено", resubmit: "Виправлено й подано знову", approve: "Затверджено", reject: "Відмовлено", revoke: "Анульовано", delete: "Видалено" };
@@ -169,7 +176,7 @@ function editView() {
     </form>
     <div class="prot-side"><div class="prot-hints"><div class="eyebrow">Законодавство штату NG</div>
       ${LAW.map(([t, d]) => `<p class="note"><b>${esc(t)}.</b> ${esc(d)}</p>`).join("")}
-      <p class="note warn">⚠ Затверджують Начальник управління, Заступник Голови або Голова СБУ. До затвердження патрулювати на цьому авто не можна.</p></div></div></div>`;
+      <p class="note warn">⚠ Затверджують Заступник Голови або Голова СБУ. До затвердження патрулювати на цьому авто не можна.</p></div></div></div>`;
 }
 
 S.carsView = async () => st.edit ? editView() : st.id ? docView(st.id) : listView();
@@ -238,6 +245,7 @@ Object.assign(S.actions, {
     await call(`/api/cars/${c.id}/${x}`, { json: body });
     toast({ approve: "Транспорт зареєстровано", reject: "У реєстрації відмовлено", revoke: "Реєстрацію анульовано", delete: "Запис видалено" }[x]);
     if (x === "delete") st.id = null;
+    if (x === "approve" || x === "revoke") await carImage(c.id);  // картинка свідоцтва в канал погоджених авто
     await S.refreshMe?.();
     S.render();
   }),
