@@ -114,8 +114,8 @@ def sheet_name(d: str) -> str:
 
 
 # ---------------------------------------------------------------- дані тижня
-async def collect(offset: int) -> dict:
-    ws = core.week_start(max(0, min(8, offset)))
+async def collect(offset: int, week: int | None = None) -> dict:
+    ws = week if week is not None else core.week_start(max(0, min(8, offset)))
     we = ws + 7 * DAY
     sheet = await db.one("SELECT * FROM bonuses WHERE week=?", ws)
     c = await bonus.cfg()
@@ -145,8 +145,9 @@ def _week(ws: int) -> str:
 
 
 # ---------------------------------------------------------------- побудова книги
-async def build(offset: int = 1) -> tuple[bytes, str]:
-    d = await collect(offset)
+async def build(offset: int = 1, week: int | None = None) -> tuple[bytes, str]:
+    """week — початок тижня (мс) відомості премій; без нього — тиждень за зсувом від поточного."""
+    d = await collect(offset, week)
     ws0, c, pay, pts = d["ws"], d["cfg"], d["pay"], d["pts"]
     week = _week(ws0)
     rate = c.get("rate", 0)
