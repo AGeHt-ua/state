@@ -17,6 +17,7 @@ import finance
 import protocols
 import cars
 import tasks
+import wtasks
 import candidates
 import bonus
 import cases
@@ -88,7 +89,8 @@ async def auth(request: web.Request) -> dict:
         u = {**u, "rank": 15, "curator": True, "curator_ro": True}
         if request.method != "GET" and not (request.path.startswith("/api/admin") or request.path in ("/api/logout",)
                                              or (request.path.startswith("/api/bonus/") and request.path.endswith("/status"))
-                                             or request.path.startswith("/api/tasks")):  # завдання тижня ставить саме Куратор
+                                             or request.path.startswith(("/api/tasks", "/api/wtasks"))  # завдання тижня ставить саме Куратор
+                                             or re.fullmatch(r"/api/acts/\d+/decision", request.path)):  # лише звіти за власними завданнями тижня (див. acts_decide)
             raise Fail("Куратор має наглядовий доступ: лише перегляд.", 403)
     return u
 
@@ -379,6 +381,34 @@ def _tasks_on(u: dict):
         raise Fail("Завдання тижня — внутрішній розділ СБУ.", 403)
 
 
+@routes.get("/api/wtasks")
+async def wtasks_list(request):
+    u = await auth(request)
+    _tasks_on(u)
+    return web.json_response(await wtasks.listing(u, request.query.get("w")))
+
+
+@routes.post("/api/wtasks")
+async def wtasks_create(request):
+    u = await auth(request)
+    _tasks_on(u)
+    return web.json_response(await wtasks.create(u, await body(request)))
+
+
+@routes.get(r"/api/wtasks/{id:\d+}")
+async def wtasks_one(request):
+    u = await auth(request)
+    _tasks_on(u)
+    return web.json_response(await wtasks.get(int(request.match_info["id"]), u))
+
+
+@routes.post(r"/api/wtasks/{id:\d+}/{action}")
+async def wtasks_act(request):
+    u = await auth(request)
+    _tasks_on(u)
+    return web.json_response(await wtasks.act(u, int(request.match_info["id"]), request.match_info["action"], await body(request)))
+
+
 @routes.get("/api/tasks")
 async def tasks_list(request):
     u = await auth(request)
@@ -605,6 +635,10 @@ async def acts_create(request):
 async def acts_decide(request):
     u = await auth(request)
     b = await body(request)
+    if u.get("curator_ro"):  # Куратор підтверджує лише звіти за власними завданнями тижня, які сам і ставить
+        a = await db.one("SELECT type FROM acts WHERE id=?", int(request.match_info["id"]))
+        if not a or not wtasks.is_task_type(a["type"]):
+            raise Fail("Куратор має наглядовий доступ: лише перегляд.", 403)
     row = await core.decide_act(u, int(request.match_info["id"]), b.get("decision"), b.get("score"), str(b.get("note") or ""))
     return web.json_response(act_out(row, await people_map([row["by_sid"], row["reviewer"]])))
 
@@ -1753,7 +1787,7 @@ async def start() -> web.AppRunner:
     asyncio.create_task(core.vacation_loop())     # повернення з відпусток
     asyncio.create_task(games.weekly_loop())
     asyncio.create_task(depts.weekly_loop())      # щонеділі — тижневі звіти відділів у Discord
-    asyncio.create_task(tasks.weekly_loop())      # завдання тижня: повтори, нагадування, недільний підсумок
+    asyncio.create_task(wtasks.loop())            # завдання тижня для всієї СБУ: жива дошка в Discord, новий тиждень (старі по відділах — лише архів)
     asyncio.create_task(structure_loop())
     asyncio.create_task(notify.remind_loop())     # особисті нагадування: документ чекає понад 24 / 48 год
     asyncio.create_task(kb.ensure_seeded())

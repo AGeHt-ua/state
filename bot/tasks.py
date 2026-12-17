@@ -263,8 +263,7 @@ def _clean(b: dict) -> dict:
 
 @_locked
 async def create(u: dict, b: dict) -> dict:
-    if not can_manage(u):
-        raise Fail("Ставити завдання тижня можуть Куратор, Заступник Голови та Голова СБУ.", 403)
+    raise Fail("Завдання по відділах замінено завданнями тижня для всієї СБУ — це лише архів.", 410)
     depts = [d for d in dict.fromkeys(b.get("depts") or []) if d in CONTROL_DEPTS]
     if not depts:
         raise Fail("Оберіть хоча б один відділ.")

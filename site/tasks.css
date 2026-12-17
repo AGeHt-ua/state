@@ -34,3 +34,27 @@
 .tk-depts,.tk-acts{display:grid;gap:4px}
 .tk-acts{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 @media (max-width:640px){.tk-board{grid-template-columns:1fr}.tk-list li{grid-template-columns:22px minmax(0,1fr)}.tk-r{grid-column:2;justify-items:start;display:flex}}
+
+/* Завдання тижня для всієї СБУ (з 18.12.2026) */
+.wt-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start}
+.wt-cat{padding:0;overflow:hidden;border-top:3px solid var(--cc)}
+.wt-cat>header{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.wt-cat>header b{font:18px/1.1 var(--display);letter-spacing:.04em;color:var(--cc)}
+.wt-cat .empty{margin:0 14px 14px}
+.wt-list{list-style:none;margin:0;padding:0}
+.wt-it{padding:12px 14px;border-top:1px solid var(--line);cursor:pointer;transition:background .15s}
+.wt-it:hover{background:var(--panel2)}
+.wt-it.st-cancel{opacity:.55}
+.wt-it.st-done{background:linear-gradient(90deg,color-mix(in srgb,var(--ok) 9%,transparent),transparent 60%)}
+.wt-top{display:flex;align-items:center;gap:8px}
+.wt-top .tk-t{overflow:hidden;text-overflow:ellipsis}
+.wt-nums{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.wt-who{margin:0;padding:0 14px 12px 34px;display:grid;gap:6px}
+.wt-who li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:baseline}
+.wt-cats{display:flex;gap:8px;flex-wrap:wrap}
+.wt-catopt{position:relative;cursor:pointer}
+.wt-catopt input{position:absolute;opacity:0}
+.wt-catopt span{display:inline-block;padding:9px 16px;border:1px solid var(--line);border-radius:10px;font-weight:600;transition:.15s}
+.wt-catopt input:checked+span{border-color:var(--cc);background:color-mix(in srgb,var(--cc) 14%,transparent);box-shadow:0 0 0 1px var(--cc) inset}
+.wt-catopt input:focus-visible+span{outline:2px solid var(--cc);outline-offset:2px}
+.fin-page>div.tk-doc:first-child{display:grid;justify-content:stretch}
