@@ -1692,6 +1692,33 @@ async def files_get(request):
     raise web.HTTPFound(await core.file_url(request.match_info["id"]))
 
 
+@routes.get("/f/{id}/{sig}")
+async def files_public(request):
+    """Постійне публічне посилання на доказ (з тижневого Excel): без входу, але лише з підписом, який видав бот."""
+    import weekly_xlsx
+    fid = request.match_info["id"]
+    if not await weekly_xlsx.check(fid, request.match_info["sig"]) or not await db.one("SELECT 1 FROM files WHERE id=?", fid):
+        raise web.HTTPNotFound(text="Файл не знайдено")
+    raise web.HTTPFound(await core.file_url(fid))
+
+
+@routes.get("/api/reports/weekly.xlsx")
+async def weekly_excel(request):
+    """Тижневий звіт СБУ в Excel (зведена фракції + аркуші відділів + докази) — Голова й Заступники."""
+    import weekly_xlsx
+    u = await auth(request)
+    if not weekly_xlsx.can_export(u):
+        raise Fail("Тижневий Excel формують Голова СБУ та Заступники.", 403)
+    try:
+        offset = int(request.query.get("offset", "1"))
+    except ValueError:
+        offset = 1
+    data, name = await weekly_xlsx.build(offset)
+    await db.audit(u["sid"], "Вивантажено тижневий звіт Excel", None, name)
+    return web.Response(body=data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
+
+
 # ---------------------------------------------------------------- запуск
 async def start() -> web.AppRunner:
     app = web.Application(middlewares=[cors_and_errors], client_max_size=int(config.MAX_UPLOAD_MB * 1024 * 1024) + 65536)
