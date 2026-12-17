@@ -26,35 +26,53 @@ async def since() -> int:
     return int(t)
 
 
-async def _events(t0: int, t1: int) -> list[tuple[int, int]]:
-    """(sid, бали) за кожне рішення в проміжку [t0, t1)."""
+DECISION = {"ok": "погоджено", "rej": "відхилено", "return": "повернуто на доопрацювання"}
+
+
+async def details(t0: int, t1: int) -> list[dict]:
+    """Кожне рішення в проміжку [t0, t1): хто (sid), бали, коли, який документ і що вирішено — для звітів і перевірки."""
     t0 = max(t0, await since())
     if t0 >= t1:
         return []
-    out: list[tuple[int, int]] = []
-    for r in await db.all("SELECT reviewer FROM acts WHERE reviewer IS NOT NULL AND status IN ('ok','rej') AND reviewed>=? AND reviewed<?", t0, t1):
-        out.append((r["reviewer"], DOC_PTS))
+    out: list[dict] = []
+
+    def add(sid, pts, t, no, what):
+        out.append({"sid": sid, "pts": pts, "t": int(t or 0), "no": no, "what": what})
+
+    for r in await db.all("SELECT id, reviewer, reviewed, status, by_sid FROM acts WHERE reviewer IS NOT NULL AND status IN ('ok','rej') "
+                          "AND reviewed>=? AND reviewed<?", t0, t1):
+        add(r["reviewer"], DOC_PTS, r["reviewed"], f"ЗВТ-{r['id']:04d}", f"Звіт №{r['by_sid']}: {DECISION.get(r['status'], r['status'])}")
     q = ",".join("?" * len(STAGED_RAPS))
-    for r in await db.all(f"SELECT reviewer FROM raps WHERE reviewer IS NOT NULL AND status IN ('ok','rej') AND type NOT IN ({q}) "
-                          "AND reviewed>=? AND reviewed<?", *STAGED_RAPS, t0, t1):
-        out.append((r["reviewer"], DOC_PTS))
-    for r in await db.all(f"SELECT data FROM raps WHERE type IN ({q}) AND status!='deleted' AND COALESCE(reviewed, ?)>=?", *STAGED_RAPS, FAR, t0):
+    for r in await db.all(f"SELECT id, type, reviewer, reviewed, status, by_sid FROM raps WHERE reviewer IS NOT NULL AND status IN ('ok','rej') "
+                          f"AND type NOT IN ({q}) AND reviewed>=? AND reviewed<?", *STAGED_RAPS, t0, t1):
+        add(r["reviewer"], DOC_PTS, r["reviewed"], f"РАП-{r['id']:04d}", f"Рапорт №{r['by_sid']} ({r['type']}): {DECISION.get(r['status'], r['status'])}")
+    for r in await db.all(f"SELECT id, type, by_sid, data FROM raps WHERE type IN ({q}) AND status!='deleted' AND COALESCE(reviewed, ?)>=?",
+                          *STAGED_RAPS, FAR, t0):
         for v in json.loads(r["data"] or "{}").get("visas", []):
             if v.get("sid") and t0 <= int(v.get("t") or 0) < t1:
-                out.append((v["sid"], DOC_PTS))
-    for r in await db.all("SELECT history FROM cases WHERE updated>=?", t0):
+                add(v["sid"], DOC_PTS, v["t"], f"РАП-{r['id']:04d}", f"Віза на рапорті №{r['by_sid']} ({r['type']})")
+    for r in await db.all("SELECT id, history FROM cases WHERE updated>=?", t0):
         for h in json.loads(r["history"] or "[]"):
             if isinstance(h, dict) and h.get("action") in CASE_ACTIONS and h.get("sid") and t0 <= int(h.get("t") or 0) < t1:
-                out.append((h["sid"], CASE_PTS))
+                add(h["sid"], CASE_PTS, h["t"], f"КФ-{r['id']:04d}", f"Кейс-файл: {DECISION.get(h['action'], h['action'])}")
     # анкети й запити на допуск зберігають Discord ID того, хто вирішив
     sid_of = {str(u["discord_id"]): u["sid"] for u in await db.all("SELECT sid, discord_id FROM users WHERE discord_id IS NOT NULL")}
-    for who, t in [(r["vvb_by"], r["vvb_t"]) for r in await db.all("SELECT vvb_by, vvb_t FROM candidates WHERE vvb_by IS NOT NULL AND vvb_t>=? AND vvb_t<?", t0, t1)] \
-            + [(r["vkpp_by"], r["vkpp_t"]) for r in await db.all("SELECT vkpp_by, vkpp_t FROM candidates WHERE vkpp_by IS NOT NULL AND vkpp_t>=? AND vkpp_t<?", t0, t1)] \
-            + [(r["reviewer"], r["reviewed"]) for r in await db.all("SELECT reviewer, reviewed FROM access_requests WHERE reviewer IS NOT NULL "
-                                                                     "AND status IN ('ok','rej') AND reviewed>=? AND reviewed<?", t0, t1)]:
+    rows = [(r["vvb_by"], r["vvb_t"], f"АНК-{r['id']:04d}", f"Анкета кандидата №{r['sid']}: розгляд ВВБ")
+            for r in await db.all("SELECT id, sid, vvb_by, vvb_t FROM candidates WHERE vvb_by IS NOT NULL AND vvb_t>=? AND vvb_t<?", t0, t1)] \
+        + [(r["vkpp_by"], r["vkpp_t"], f"АНК-{r['id']:04d}", f"Анкета кандидата №{r['sid']}: розгляд ВКПП")
+           for r in await db.all("SELECT id, sid, vkpp_by, vkpp_t FROM candidates WHERE vkpp_by IS NOT NULL AND vkpp_t>=? AND vkpp_t<?", t0, t1)] \
+        + [(r["reviewer"], r["reviewed"], f"ЗД-{r['id']:04d}", f"Заявка на допуск: {DECISION.get(r['status'], r['status'])}")
+           for r in await db.all("SELECT id, reviewer, reviewed, status FROM access_requests WHERE reviewer IS NOT NULL "
+                                 "AND status IN ('ok','rej') AND reviewed>=? AND reviewed<?", t0, t1)]
+    for who, t, no, what in rows:
         if str(who) in sid_of:
-            out.append((sid_of[str(who)], DOC_PTS))
+            add(sid_of[str(who)], DOC_PTS, t, no, what)
     return out
+
+
+async def _events(t0: int, t1: int) -> list[tuple[int, int]]:
+    """(sid, бали) за кожне рішення в проміжку [t0, t1)."""
+    return [(e["sid"], e["pts"]) for e in await details(t0, t1)]
 
 
 _cache: dict[tuple[int, int], tuple[float, dict[int, int]]] = {}
