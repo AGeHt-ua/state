@@ -31,7 +31,9 @@ function listView(d) {
     поріг ${c.min_pts} б. набрали <b>${n.reached}</b> (найбільше — ${n.best} б.), разом до виплати ≈ <b>${$$(n.total)}</b>.
     ${n.reached ? "" : ` Премія нараховується лише тим, хто набрав за тиждень щонайменше ${c.min_pts} балів, тому зараз суми нульові. Поріг змінює Голова у вкладці «Ліміти».`}
     ${n.wait ? ` Ще ${n.wait} звітів чекають перевірки — бали з них зарахуються лише після підтвердження.` : ""}</div>` : "";
-  return hint + `<div class="bn-actions"><button class="btn gold" data-a="bnnew" data-o="1">Сформувати за минулий тиждень</button><button class="btn" data-a="bnnew" data-o="0">За поточний тиждень</button></div>
+  const xl = S.ME().me.rank >= 14 ? `<span class="bn-xl"><select class="i" id="bn-xlw">${[1, 0, 2, 3, 4].map((o) => `<option value="${o}">${["Поточний тиждень", "Минулий тиждень", "2 тижні тому", "3 тижні тому", "4 тижні тому"][o]}</option>`).join("")}</select>
+    <button class="btn" data-a="bnxlsx" title="Зведена фракції, аркуші відділів і докази з публічними посиланнями — один файл">⬇ Excel за тиждень</button></span>` : "";
+  return hint + `<div class="bn-actions"><button class="btn gold" data-a="bnnew" data-o="1">Сформувати за минулий тиждень</button><button class="btn" data-a="bnnew" data-o="0">За поточний тиждень</button>${xl}</div>
     ${d.list.length ? `<div class="docs">${d.list.map((s) => `<article class="doc st-${s.status === "paid" ? "ok" : s.status === "draft" ? "wait" : "info"}" data-a="bnopen" data-id="${s.id}" style="cursor:pointer">
       <div class="doc-no"><b>ВП-${String(s.id).padStart(4, "0")}</b><span>${fmtDT(s.updated)}</span></div>
       <div class="doc-main"><div class="doc-title">Відомість преміювання · тиждень ${esc(s.label)}</div><div class="doc-line">Премійовано: ${s.count} осіб</div></div>
@@ -127,6 +129,15 @@ Object.assign(S.actions, {
   bntab: (b) => { st.tab = b.dataset.v; S.render(); },
   bnopen: (b) => { st.id = +b.dataset.id; S.render(); scrollTo(0, 0); },
   bnback: () => { st.id = null; st.tab = "list"; S.render(); },
+  bnxlsx: (b) => busy(b, async () => {
+    const o = +(document.getElementById("bn-xlw")?.value ?? 1);
+    const blob = await call(`/api/reports/weekly.xlsx?offset=${o}`, { blob: true });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `SBU_zvit_tyzhden_${o === 0 ? "potochnyi" : o + "-tomu"}.xlsx`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("Excel сформовано");
+  }),
   bnnew: (b) => busy(b, async () => { const s = await call("/api/bonus", { json: { offset: +b.dataset.o } }); st.id = s.id; S.render(); }),
   bndelete: (b) => busy(b, async () => {
     if (!confirm("Видалити відомість, що формується? Її можна буде сформувати заново.")) return;

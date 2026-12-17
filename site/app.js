@@ -60,6 +60,7 @@ async function call(path, opts = {}) {
   } catch (e) {
     throw fail("Немає зв'язку з ботом «Сова». Перевірте інтернет або спробуйте за хвилину.", 0);
   }
+  if (opts.blob && r.ok) return r.blob();  // файл (Excel тощо), а не JSON
   let data = null;
   try { data = await r.json(); } catch (e) {}
   if (r.status === 401 && path !== "/api/login") {
