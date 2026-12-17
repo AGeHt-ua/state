@@ -311,6 +311,28 @@ async def journal(kind: str, did: int, ch: discord.abc.Messageable | None, embed
     await post(kind, did, ch, embed, users=users, tag=tag, roles=roles)
 
 
+async def copy(kind: str, did: int, ch: discord.abc.Messageable | None):
+    """Копія вже опублікованої картки в іншому каналі (без тегів). Далі вона оновлюється й отримує картинку аркуша
+    разом з основною (doc_msgs.extra), а при видаленні документа зникає теж."""
+    row = await _row(kind, did)
+    if not row or not ch or str(getattr(ch, "id", "")) == str(row["ch"]):
+        return
+    extra = json.loads(row.get("extra") or "[]")
+    if any(str(c) == str(ch.id) for c, _ in extra):
+        return
+    main = await _fetch(row["ch"], row["msg"])
+    if not main or not main.embeds:
+        return
+    view = link_view(kind, did)
+    try:
+        m = await ch.send(embed=main.embeds[0], allowed_mentions=discord.AllowedMentions.none(), **({"view": view} if view else {}))
+    except discord.HTTPException as ex:
+        log.warning("Копія документа %s-%s: %s", kind, did, ex)
+        return
+    extra.append([str(ch.id), str(m.id)])
+    await db.run("UPDATE doc_msgs SET extra=? WHERE kind=? AND id=?", json.dumps(extra), kind, did)
+
+
 async def set_image(kind: str, did: int, pages: list[bytes], name: str) -> bool:
     """Картинки аркуша А4 (PNG/JPEG, сформовані сайтом; довгий документ — по картинці на сторінку, як у PDF) —
     у картку документа та її копії (через чергу правок, разом зі зміною картки)."""

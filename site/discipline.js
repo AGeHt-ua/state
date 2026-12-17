@@ -29,6 +29,7 @@ function nsDoc(o) {
       ${esc((t.rankName || "").toLowerCase())} ${esc(t.name)}, жетон №${o.sid}${D[o.dept] ? `, ${esc(D[o.dept].n)}` : ""}.</p>
     ${o.expires ? `<p style="text-indent:0">Строк дії стягнення — до ${fmtDT(o.expires)}. Оскарження Голові СБУ — протягом 24 годин (п. 4.1).</p>` : ""}
     ${ap ? `<p style="text-indent:0"><b>Скарга від ${fmtDT(ap.t)}:</b> ${esc(ap.text)}${ap.decision ? ` — <b>${ap.decision === "cancel" ? "задоволено, стягнення скасовано" : "відхилено"}</b>${ap.by ? ` (${esc(ap.by)})` : ""}` : " — на розгляді"}</p>` : ""}
+    ${(o.files || []).length || o.evidence ? `<p style="text-indent:0">Докази порушення: ${[(o.files || []).length ? `${o.files.length} файл(и)` : "", o.evidence ? "відеозапис / посилання" : ""].filter(Boolean).join(", ")} — у ЄІС «Сова».</p>` : ""}
     <p style="text-indent:0">Стан: <b>${esc(sl)}</b>.</p>
     <div class="blank-sign"><span>${o.issuer ? esc(o.issuer.rankName) : ""}</span><span class="kf-sign">${o.issuer ? esc(o.issuer.name) : ""}${S.seal(o.issuer)}</span></div>
     <div class="blank-stamp">ЄІС «СОВА»</div></div>`;
@@ -133,6 +134,7 @@ function order(o, D, opts = {}) {
     <div class="ns-stamp">${esc(o.kindName.toUpperCase())}</div>
     <footer>
       <button class="btn sm" data-a="nspdf" data-id="${o.id}">⬇ PDF</button>${S.docImgBtn("ns", o.id, true)}
+      ${S.safeUrl(o.evidence) ? `<a class="btn sm" href="${esc(S.safeUrl(o.evidence))}" target="_blank" rel="noopener">▶ Докази</a>` : ""}${(o.files || []).map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">📎 Доказ ${i + 1}</button>`).join("")}
       ${canAppeal ? `<button class="btn sm" data-a="nsappeal" data-id="${o.id}">⚖ Оскаржити (до ${fmtDT(o.issued + 864e5)})</button>` : ""}
       ${opts.head && ap && !ap.decision ? `<button class="btn sm ok" data-a="nsdec" data-id="${o.id}" data-x="cancel">Задовольнити скаргу</button><button class="btn sm" data-a="nsdec" data-id="${o.id}" data-x="uphold">Відхилити скаргу</button>` : ""}
       ${opts.head && o.active ? `<button class="btn sm" data-a="nsdec" data-id="${o.id}" data-x="lift">Зняти достроково</button>` : ""}
@@ -179,6 +181,9 @@ function formView(d, staff) {
       <label class="f"><span>Вид стягнення</span><select class="i" id="ns-kind" data-ns>${kinds.length ? kinds.map((k) => `<option value="${k}" ${k === kind ? "selected" : ""}>${esc(d.kinds[k])}</option>`).join("") : '<option value="">немає повноважень</option>'}</select></label>
       ${kind === "fine" ? `<label class="f"><span>Сума штрафу, $</span><input class="i" id="ns-fine" type="number" min="0" step="1000" value="${f.fine ?? v.fine}" data-ns></label>` : ""}
       <label class="f wide"><span>Обставини порушення</span><textarea class="i" id="ns-reason" data-ns placeholder="Коли, де, що сталося; докази">${esc(f.reason || "")}</textarea></label>
+      <label class="f wide"><span>Докази: скріни, відео (до 5 файлів)</span><input class="i" id="ns-files" type="file" accept="image/*,video/mp4,application/pdf" multiple>
+        ${(st.nsFiles || []).length ? `<small class="muted">Прикріплено: ${st.nsFiles.map((x) => esc(x.name)).join(", ")}</small>` : ""}</label>
+      <label class="f wide"><span>Посилання на відкат / відео (необов'язково)</span><input class="i" id="ns-ev" type="url" placeholder="https://…" value="${esc(f.evidence || "")}"></label>
       ${S.tagSelect('id="ns-tag" data-ns', f.tag || "")}
     </div>
     ${["demote", "dismiss", "blacklist"].includes(kind) ? '<p class="note warn">Бот одразу виконає наказ: змінить звання або зніме ролі СБУ в Discord і запише це в кадровий аудит.</p>' : ""}
@@ -315,7 +320,7 @@ async function view() {
 
 const run = async (b, fn) => { if (b) b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 1); } if (b) b.disabled = false; };
 const readForm = () => ({ sid: S.$("#ns-sid")?.value, violation: S.$("#ns-v")?.value, kind: S.$("#ns-kind")?.value,
-  fine: S.$("#ns-fine") ? +S.$("#ns-fine").value : undefined, reason: S.$("#ns-reason")?.value, inspection: (st.form || {}).inspection, tag: S.$("#ns-tag")?.value || "" });
+  fine: S.$("#ns-fine") ? +S.$("#ns-fine").value : undefined, reason: S.$("#ns-reason")?.value, evidence: S.$("#ns-ev")?.value.trim() || "", inspection: (st.form || {}).inspection, tag: S.$("#ns-tag")?.value || "" });
 S.views.disc = view;
 Object.assign(S.actions, {
   nspdf: (b) => { const o = ALL[b.dataset.id]; if (o) S.pdfA4(b, nsA4(o), `${no(o.id)}_${o.kindName}`); },
@@ -368,14 +373,19 @@ document.addEventListener("input", (e) => {
   const bl = document.querySelector(".ns-blank");
   if (bl) bl.outerHTML = blankHtml(S.cache.disc, S.cache.staff);
 });
-document.addEventListener("change", (e) => { if (e.target.tagName === "SELECT" && e.target.hasAttribute("data-ns")) { st.form = readForm(); S.render(); } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "ns-files") { st.nsFiles = [...e.target.files].slice(0, 5); st.form = readForm(); S.render(); return; }  // файли переживають перемальовку форми
+  if (e.target.tagName === "SELECT" && e.target.hasAttribute("data-ns")) { st.form = readForm(); S.render(); }
+});
 S.forms.nsissue = async (f) => run(f.querySelector("button[type=submit]"), async () => {
   const b = readForm();
   if (!b.sid) throw new Error("Оберіть співробітника.");
+  if (b.evidence && !/^https?:\/\//i.test(b.evidence)) throw new Error("Посилання на докази має починатися з https://");
   if (!confirm("Оголосити наказ? Співробітник побачить його в кабінеті, запис піде в кадровий аудит.")) return;
+  b.files = (st.nsFiles || []).length ? await S.uploadFiles({ files: st.nsFiles }) : [];
   const r = await call("/api/discipline", { json: b });
   toast("Наказ оголошено");
-  await nsImage(r.id); st.form = null; st.tab = "journal"; await S.refreshMe(); S.render();
+  await nsImage(r.id); st.form = null; st.nsFiles = null; st.tab = "journal"; await S.refreshMe(); S.render();
 });
 S.forms.nsinsp = async (f) => run(f.querySelector("button[type=submit]"), async () => {
   const i = spRead();
