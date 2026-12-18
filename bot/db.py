@@ -129,6 +129,11 @@ CREATE TABLE IF NOT EXISTS bonuses (
   history    TEXT,
   created_by INTEGER, created INTEGER, updated INTEGER
 );
+CREATE TABLE IF NOT EXISTS holds (           -- службове розслідування: статус фігуранта (роль у Discord, заборона звільнення)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sid INTEGER NOT NULL, reason TEXT, inspection INTEGER,
+  by_sid INTEGER, since INTEGER, ended INTEGER, ended_by INTEGER, end_note TEXT
+);
+CREATE INDEX IF NOT EXISTS holds_sid ON holds(sid, ended);
 CREATE TABLE IF NOT EXISTS discipline (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   sid        INTEGER NOT NULL,             -- на кого накладено

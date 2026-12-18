@@ -23,6 +23,7 @@ import bonus
 import cases
 import depts
 import discipline
+import flags
 import docpost
 import kb
 import library
@@ -1038,6 +1039,20 @@ async def disc_delete(request):
     return web.json_response({"ok": True})
 
 
+@routes.post("/api/holds")
+async def holds_create(request):
+    u = await auth(request)
+    h = await flags.hold(u, await body(request))
+    return web.json_response({"id": h["id"]}, status=201)
+
+
+@routes.post(r"/api/holds/{sid:\d+}/end")
+async def holds_end(request):
+    u = await auth(request)
+    await flags.end(u, int(request.match_info["sid"]), str((await body(request)).get("note") or ""))
+    return web.json_response({"ok": True})
+
+
 @routes.post("/api/inspections")
 async def insp_create(request):
     u = await auth(request)
@@ -1787,6 +1802,7 @@ async def start() -> web.AppRunner:
     asyncio.create_task(core.vacation_loop())     # повернення з відпусток
     asyncio.create_task(games.weekly_loop())
     asyncio.create_task(depts.weekly_loop())      # щонеділі — тижневі звіти відділів у Discord
+    asyncio.create_task(flags.loop())             # ролі «Догана» / «Під службовим розслідуванням» за даними «Сови» (і зняття за строком)
     asyncio.create_task(wtasks.loop())            # завдання тижня для всієї СБУ: жива дошка в Discord, новий тиждень (старі по відділах — лише архів)
     asyncio.create_task(structure_loop())
     asyncio.create_task(notify.remind_loop())     # особисті нагадування: документ чекає понад 24 / 48 год

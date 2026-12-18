@@ -47,7 +47,7 @@ MENTION_LABELS = {
     "order": "Підписаний наказ Голови / Заступника", "order:draft": "Проєкт наказу на підпис", "rap:promo": "Рапорт на підвищення",
     "rap:vac": "Рапорт на відпустку", "rap:dismiss": "Рапорт на звільнення", "rap:transfer": "Рапорт на переведення",
     "rap:assign": "Рапорт про розподіл", "rap:refund": "Рапорт на відшкодування коштів", "fin:wait": "Клопотання / звіт Мінфіну на погодженні", "cand:vvb": "Анкета на перевірці ВВБ", "cand:vkpp": "Анкета на рішенні ВКПП",
-    "access": "Заявка на допуск", "bonus:paid": "Премії виплачено", "alert3": "Три активні догани", "insp": "Службова перевірка ВВБ", "news": "Новини", "car": "Заявка на реєстрацію особистого транспорту", "task": "Завдання тижня (інакше — роль відділу)", "tasks_copy": "Копія нового завдання тижня в загальний канал",
+    "access": "Заявка на допуск", "bonus:paid": "Премії виплачено", "alert3": "Три активні догани", "ns:appeal": "Скарга на дисциплінарне стягнення", "insp": "Службова перевірка ВВБ", "news": "Новини", "car": "Заявка на реєстрацію особистого транспорту", "task": "Завдання тижня (інакше — роль відділу)", "tasks_copy": "Копія нового завдання тижня в загальний канал",
 }
 
 
@@ -119,6 +119,8 @@ async def user_action(u: dict, sid: int, act: str, b: dict | None = None) -> dic
         await core.set_nick({**t, "name": name})
         await note(u, "Змінено ім'я", sid, f"{t['name']} → {name}")
     elif act == "archive":
+        import flags
+        await flags.dismiss_block(sid)
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", sid)
         await db.run("DELETE FROM sessions WHERE sid=?", sid)
         await note(u, "Перенесено в архів (звільнено)", sid, t["name"])

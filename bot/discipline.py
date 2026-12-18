@@ -10,6 +10,7 @@ import discord
 import core
 import notify
 import docpost
+import flags
 import overrides as ov
 import style
 from core import DAY, Fail
@@ -219,8 +220,12 @@ async def issue(u: dict, b: dict) -> dict:
             {"decision": "approve", "comment": "Застосовано заходи наказом", "sid": u["sid"], "name": u["name"], "rankName": rank_name(u["rank"]), "t": t},
             ensure_ascii=False)
         await db.run("UPDATE inspections SET status='closed', order_id=?, resolution=?, updated=? WHERE id=?", oid, res, t, insp["id"])
+    if insp:
+        await flags.on_case(insp["id"], f"Застосовано заходи наказом НС-{oid:04d}")
     await apply(u, o, target)
     await db.audit(u["sid"], f"Стягнення: {KINDS[kind][0]}", target["sid"], f"НС-{oid:04d} · {v[1][:80]}")
+    if kind in BLOCKING:
+        flags.later(target["sid"], f"Сова: наказ НС-{oid:04d}")
     try:  # наказ уже чинний — збій Discord не повертає помилку (інакше повторне натискання дасть дубль)
         await journal(o, target, u, "Оголошено наказ", tag=b.get("tag"))
         reps = [x for x in await active_blocking(target["sid"]) if x["kind"] == "reprimand"]
@@ -242,6 +247,7 @@ async def apply(u: dict, o: dict, target: dict):
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", target["sid"])
         await db.run("DELETE FROM sessions WHERE sid=?", target["sid"])
         await db.audit(u["sid"], "Звільнення (дисциплінарне)" + (" · Чорний список" if o["kind"] == "blacklist" else ""), target["sid"], f"НС-{o['id']:04d}")
+        await flags.end(None, target["sid"], auto=f"Звільнено наказом НС-{o['id']:04d}")
         await core.offboard(target["sid"], f"дисциплінарне звільнення (НС-{o['id']:04d})")
     else:
         return
@@ -270,7 +276,12 @@ async def appeal(u: dict, oid: int, text: str) -> dict:
     h = o["history"] + [{"t": now_ms(), "sid": u["sid"], "name": u["name"], "action": "appeal"}]
     await db.run("UPDATE discipline SET appeal=?, history=? WHERE id=?", json.dumps(ap, ensure_ascii=False), json.dumps(h, ensure_ascii=False), oid)
     o = await get(oid)
-    await journal(o, u, u, "Подано скаргу Голові СБУ")
+    await db.audit(u["sid"], "Подано скаргу на стягнення", u["sid"], f"НС-{oid:04d}")
+    try:
+        await journal(o, u, u, "Подано скаргу Голові СБУ")
+        await appeal_post(o, u)
+    except Exception as ex:
+        log.warning("НС-%04d: скаргу в Discord не надіслано: %s", oid, ex)
     return o
 
 
@@ -299,7 +310,13 @@ async def decide(u: dict, oid: int, action: str, note: str = "") -> dict:
         raise Fail("Невідома дія.")
     o = await get(oid)
     await db.audit(u["sid"], label, o["sid"], f"НС-{oid:04d}")
+    flags.later(o["sid"], f"Сова: НС-{oid:04d} — {label.lower()}")
     await journal(o, target, u, label)
+    if action in ("uphold", "cancel"):
+        try:
+            await appeal_post(o, target)
+        except Exception as ex:
+            log.warning("НС-%04d: картку скарги не оновлено: %s", oid, ex)
     return o
 
 
@@ -311,6 +328,7 @@ async def delete(u: dict, oid: int):
     h = o["history"] + [{"t": now_ms(), "sid": u["sid"], "name": u["name"], "action": "delete"}]
     await db.run("UPDATE discipline SET status='deleted', history=? WHERE id=?", json.dumps(h, ensure_ascii=False), oid)
     await db.audit(u["sid"], "Наказ про стягнення видалено", o["sid"], f"НС-{oid:04d}")
+    flags.later(o["sid"], f"Сова: НС-{oid:04d} видалено")
     await journal(o, await core.user(o["sid"]), u, "Наказ скасовано й видалено")
 
 
@@ -332,12 +350,90 @@ async def ns_embed(o: dict, target: dict | None) -> discord.Embed:
         ("Порушення", style.esc(VMAP.get(o["violation"], VMAP["other"])[1]), False),
         ("Штраф", f"**${o['fine']:,}**".replace(",", " ") if o["fine"] else None),
         ("Діє до", style.when(o["expires"]) if o["expires"] else None),
-        ("Скарга", ({"cancel": "задоволено", "uphold": "відхилено"}.get(ap.get("decision")) or "на розгляді Голови СБУ") if ap else None),
+        ("⚖ Скарга", _ap_line(ap, target) if ap else None, False),
         ("Докази", await core.materials(o.get("evidence"), json.loads(o.get("files") or "[]")) or None, False),
         ("Підстава", f"Службова перевірка СП-{insp['id']:04d}" if insp else None),
         ("Матеріали", await core.materials(None, json.loads(insp["files"] or "[]")) if insp else None, False),
     ])
     return e
+
+
+AP_STATE = {None: "⏳ На розгляді Голови СБУ", "cancel": "✅ Задоволено — стягнення скасовано", "uphold": "⛔ Відхилено — стягнення залишено"}
+
+
+def _ap_line(ap: dict, target: dict | None) -> str:
+    """Скарга в картці наказу: хто, коли, що вирішено, уривок тексту."""
+    txt = " ".join(str(ap.get("text") or "").split())
+    out = f"**{AP_STATE.get(ap.get('decision'), AP_STATE[None])}**\nПодав: {style.person(target) if target else '—'} · {style.when(ap.get('t'))}"
+    if ap.get("decision"):
+        out += f"\nРішення: {style.esc(ap.get('by') or '—')} · {style.when(ap.get('dt'))}" + (f" — «{style.esc(ap['note'][:200])}»" if ap.get("note") else "")
+    return out + f"\n> {style.esc(txt[:500])}{'…' if len(txt) > 500 else ''}"
+
+
+async def appeal_embed(o: dict, target: dict | None) -> discord.Embed:
+    """Окреме досьє скарги для Голови: хто скаржиться, на який наказ, обставини й докази з наказу, повний текст скарги."""
+    ap = json.loads(o["appeal"]) if isinstance(o.get("appeal"), str) else (o.get("appeal") or {})
+    issuer = await core.user(o["issued_by"])
+    dec = ap.get("decision")
+    color = style.GREEN if dec == "cancel" else style.GRAY if dec == "uphold" else style.GOLD
+    from roles import DEPTS as _D
+    who = (style.person(target) + (f"\n{_D.get(target['dept'], {}).get('n', '')}" if target else "")) if target else f"№{o['sid']}"
+    text = str(ap.get("text") or "").strip()
+    e = style.card(f"СКАРГА · НС-{o['id']:04d}", "Скарга Голові СБУ на дисциплінарне стягнення", AP_STATE.get(dec, AP_STATE[None]), color,
+                   t=ap.get("t"), note=(f"Рішення: {style.esc(ap.get('by') or '—')} · {style.when(ap.get('dt'))}"
+                                        + (f"\n«{style.esc(ap['note'][:300])}»" if ap.get("note") else "")) if dec else
+                   "Строк подання — 24 год після наказу (п. 4.1). Рішення ухвалює Голова СБУ в ЄІС «Сова» → Дисципліна → Журнал наказів.", fields=[
+        ("Скаржник", who),
+        ("Оскаржує", f"**{KINDS[o['kind']][0]}**" + (f" · ${o['fine']:,}".replace(",", " ") if o["fine"] else "")),
+        ("Наклав", style.person(issuer)),
+        ("Наказ", f"НС-{o['id']:04d} від {style.when(o['issued'])}" + (f"\nдіє до {style.when(o['expires'])}" if o["expires"] else "")),
+        ("Подано", style.when(ap.get("t"))),
+        ("Порушення", style.esc(VMAP.get(o["violation"], VMAP["other"])[1]), False),
+        ("Обставини (з наказу)", style.esc((o.get("reason") or "—")[:1000]), False),
+        ("Докази (з наказу)", await core.materials(o.get("evidence"), json.loads(o.get("files") or "[]")) or "не додано", False),
+        ("📝 Текст скарги", "> " + style.esc(text[:1000]).replace("\n", "\n> ") + ("…" if len(text) > 1000 else ""), False),
+    ])
+    return e
+
+
+async def appeal_post(o: dict, target: dict | None):
+    """Скарга — окремим повідомленням-відповіддю під карткою наказу: досьє + аркуш наказу (картинка) + пінг Голові.
+    Рішення Голови потім оновлює це ж повідомлення."""
+    o = await db.one("SELECT * FROM discipline WHERE id=?", o["id"]) or o
+    ap = json.loads(o["appeal"] or "null") or {}
+    e = await appeal_embed(o, target)
+    view = docpost.link_view("ns", o["id"])
+    if ap.get("post"):
+        m = await docpost._fetch(*ap["post"])
+        if m:
+            try:
+                await m.edit(embed=e.set_image(url=m.embeds[0].image.url) if m.embeds and m.embeds[0].image else e)
+            except discord.HTTPException as ex:
+                log.warning("Скарга НС-%04d: картку не оновлено: %s", o["id"], ex)
+        return
+    row = await docpost._row("ns", o["id"])
+    card_msg = await docpost._fetch(row["ch"], row["msg"]) if row else None
+    files = []
+    if card_msg:  # аркуш наказу А4 — тією ж картинкою, що й у картці (копія файлу: посилання Discord з часом спливають)
+        for a in card_msg.attachments[:4]:
+            if (a.content_type or "").startswith("image/"):
+                try:
+                    files.append(await a.to_file())
+                except discord.HTTPException:
+                    pass
+    if files:
+        e.set_image(url=f"attachment://{files[0].filename}")
+    roles = docpost.key_roles("ns:appeal")
+    m = docpost.mentions(await docpost.people(), None, roles)
+    content = " ".join(filter(None, ["⚖ **Нова скарга на наказ** — розгляньте в ЄІС «Сова».", m["content"]]))
+    kw = dict(content=content, embed=e, files=files, allowed_mentions=m["allowed_mentions"], **({"view": view} if view else {}))
+    try:
+        msg = await (card_msg.reply(mention_author=False, **kw) if card_msg else (await core.channel("disc")).send(**kw))
+    except discord.HTTPException as ex:
+        log.warning("Скарга НС-%04d: повідомлення не надіслано: %s", o["id"], ex)
+        return
+    ap["post"] = [str(msg.channel.id), str(msg.id)]
+    await db.run("UPDATE discipline SET appeal=? WHERE id=?", json.dumps(ap, ensure_ascii=False), o["id"])
 
 
 async def journal(o: dict, target: dict | None, u: dict, label: str, tag: str | None = None):
@@ -535,6 +631,7 @@ async def insp_move(u: dict, iid: int, to: str, note: str = "") -> dict:
             await db.run("UPDATE inspections SET status='closed', resolution=?, history=?, updated=? WHERE id=?",
                          json.dumps(res, ensure_ascii=False), _ihist(i, u, "approve", note), now_ms(), iid)
             notify.later(notify.outcome("insp", iid, i["author"], "Висновок затверджено", u, note))
+            await flags.on_case(iid, f"Висновок у справі {i.get('regno') or iid} затверджено")
         elif to == "return" and ((st == "head" and (is_vvb_head(u) or chief)) or (st == "sent" and resolve)):
             if not note:
                 raise Fail("Вкажіть, що доопрацювати.")
@@ -545,6 +642,7 @@ async def insp_move(u: dict, iid: int, to: str, note: str = "") -> dict:
             notify.later(notify.outcome("insp", iid, i["author"], "Повернуто на доопрацювання", u, note))
         elif to == "deleted" and (chief or (i["author"] == u["sid"] and st in ("open", "paused"))):
             await db.run("UPDATE inspections SET status='deleted', history=?, updated=? WHERE id=?", _ihist(i, u, "delete"), now_ms(), iid)
+            await flags.on_case(iid, f"Справу {i.get('regno') or iid} видалено")
             return i
         else:
             raise Fail("Такий перехід неможливий.", 403)
@@ -613,7 +711,12 @@ async def listing(u: dict) -> dict:
         if p:
             people[sid] = {"sid": sid, "name": p["name"], "rank": p["rank"], "rankName": rank_name(p["rank"]), "dept": p["dept"],
                            "callsign": p.get("callsign")}
+    holds = await flags.listing(u)
+    held = {h["sid"] for h in holds["active"]}
+    for i in insp:
+        i["held"] = i["sid"] in held
     return {
+        "holds": holds,
         "mine": [out(o, people) for o in mine],
         "journal": [out(o, people) for o in journal_rows],
         "inspections": [{**i, "target": people.get(i["sid"]), "author": people.get(i["author"])} for i in insp],
