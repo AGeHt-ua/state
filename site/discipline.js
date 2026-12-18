@@ -145,25 +145,117 @@ function order(o, D, opts = {}) {
 
 function mine(d) {
   const act = d.mine.filter((o) => o.active && o.kind === "reprimand").length, sev = d.mine.filter((o) => o.active && o.kind === "severe").length;
-  return `<div class="ns-panel">
+  const hm = (d.holds || {}).mine;
+  return `${hm ? `<p class="note warn hold-me">🔎 <b>Ви — фігурант службового розслідування</b> (з ${fmtDT(hm.since)}). До його завершення звільнення неможливе.</p>` : ""}<div class="ns-panel">
     <div class="ns-lights"><div class="eyebrow">Активні письмові догани</div>
       <div class="ns-dots">${[0, 1, 2].map((i) => `<i class="${i < act ? "on" : ""}"></i>`).join("")}</div>
       <b>${act} з 3</b><small>3 активні догани = безумовне звільнення (п. 3.4)</small></div>
     <div class="ns-info"><div><span>Сувора догана</span><b class="${sev ? "bad" : ""}">${sev ? "чинна" : "немає"}</b></div>
+      <div><span>Роль «Догана» в Discord</span><b class="${act + sev ? "bad" : "ok"}">${act + sev ? "є" : "немає"}</b></div>
       <div><span>Підвищення та премії</span><b class="${act + sev ? "bad" : "ok"}">${act + sev ? "заблоковано" : "доступні"}</b></div>
       <div><span>Усього наказів</span><b>${d.mine.length}</b></div></div>
   </div>
   ${d.mine.length ? `<div class="ns-list">${d.mine.map((o) => order(o, S.META().depts, { mine: true })).join("")}</div>` : '<div class="empty ns-clean">Стягнень немає. Бездоганна служба.</div>'}`;
 }
 
-function journalView(d) {
-  const f = st.f || "active";
-  const rows = d.journal.filter((o) => f === "all" || (f === "active" ? o.active || (o.appeal && !o.appeal.decision) : o.kind === f));
-  const me = S.ME().me;
-  return `<div class="aud-f" style="margin-bottom:14px">${[["active", "Чинні"], ["all", "Усі"], ["reprimand", "Догани"], ["fine", "Штрафи"], ["dismiss", "Звільнення"]]
-      .map(([k, l]) => `<button class="${k === f ? "on" : ""}" data-a="nsf" data-v="${k}">${l}</button>`).join("")}</div>
-    ${rows.length ? `<div class="ns-list">${rows.map((o) => order(o, S.META().depts, { head: d.rights.head, del: d.rights.chief || (o.issuer && o.issuer.sid === me.sid) })).join("")}</div>` : '<div class="empty">Записів немає.</div>'}`;
+// ---------------------------------------------------------------- журнал наказів (реєстр НС)
+const KICON = { remark: "💬", reprimand: "📕", severe: "🟥", fine: "💵", demote: "⬇", dismiss: "🚪", blacklist: "⛔" };
+const JF = [["active", "Чинні"], ["appeal", "Скарги"], ["all", "Усі"], ["reprimand", "Догани"], ["fine", "Штрафи"], ["demote", "Пониження"], ["dismiss", "Звільнення"]];
+const jMatch = (o, f) => f === "all" ? true : f === "active" ? o.active || (o.appeal && !o.appeal.decision) : f === "appeal" ? !!o.appeal
+  : f === "reprimand" ? ["reprimand", "severe"].includes(o.kind) : f === "dismiss" ? ["dismiss", "blacklist"].includes(o.kind) : o.kind === f;
+const JMAP = {};
+const ago = (ms) => { const h = Math.max(0, Math.round(ms / 36e5)); return h < 1 ? "менше години" : h < 48 ? `${h} год` : `${Math.round(h / 24)} дн`; };
+const pers = (p, sid) => p ? `${esc(p.rankName || "")} <b>${esc(p.name)}</b>` : `№${sid}`;
+
+// досьє скарги: хто скаржиться і що каже — ліворуч, оскаржуваний наказ з доказами — праворуч
+function appealCard(o, d) {
+  const D = S.META().depts, t = o.target || {}, ap = o.appeal, R = d.rights;
+  const late = Date.now() - ap.t;
+  return `<article class="nsa-card sev-${SEV[o.kind]}">
+    <div class="nsa-left">
+      <div class="nsa-tag">⚖ Скарга Голові СБУ · ${no(o.id)}</div>
+      <div class="nsa-who">
+        <div class="nsa-ava">${esc((t.name || "?").trim().charAt(0))}</div>
+        <div><div class="eyebrow">Скаржник</div><div class="nsa-name">${esc(t.name || "№" + o.sid)}</div>
+          <div class="small muted">${esc(t.rankName || "")} · жетон №${o.sid}${D[o.dept] ? " · " + esc(D[o.dept].s) : ""}</div></div>
+      </div>
+      <dl class="nsa-facts">
+        <div><dt>Оскаржує</dt><dd><span class="nsk sev-${SEV[o.kind]}">${KICON[o.kind] || ""} ${esc(o.kindName)}</span>${o.fine ? " · " + $$(o.fine) : ""}</dd></div>
+        <div><dt>Наклав</dt><dd>${o.issuer ? pers(o.issuer) : "—"}</dd></div>
+        <div><dt>Наказ від</dt><dd>${fmtDT(o.issued)}</dd></div>
+        <div><dt>Скаргу подано</dt><dd>${fmtDT(ap.t)} <small class="muted">· через ${ago(ap.t - o.issued)} після наказу</small></dd></div>
+        <div><dt>Чекає рішення</dt><dd class="${late > 864e5 ? "bad" : ""}">${ago(late)}</dd></div>
+      </dl>
+      <div class="nsa-text"><div class="eyebrow">Текст скарги</div><blockquote>${esc(ap.text)}</blockquote></div>
+      <div class="nsa-act">${R.head ? `<button class="btn ok" data-a="nsdec" data-id="${o.id}" data-x="cancel">✔ Задовольнити — скасувати стягнення</button>
+        <button class="btn" data-a="nsdec" data-id="${o.id}" data-x="uphold">✖ Відхилити — залишити</button>` : '<span class="small muted">Рішення ухвалює Голова СБУ (п. 4.1).</span>'}</div>
+    </div>
+    <div class="nsa-right"><div class="eyebrow" style="margin-bottom:8px">Оскаржуваний наказ і докази</div>${order(o, D, {})}</div>
+  </article>`;
 }
+
+function journalView(d) {
+  const f = st.f || "active", J = d.journal, D = S.META().depts, now = Date.now(), M30 = now - 30 * 864e5;
+  J.forEach((o) => { JMAP[o.id] = o; });
+  const pend = J.filter((o) => o.appeal && !o.appeal.decision);
+  const live = (o) => o.status !== "cancelled";
+  const stats = [
+    ["Чинні стягнення", J.filter((o) => o.active).length, "bad"],
+    ["Скарги на розгляді", pend.length, pend.length ? "warn" : ""],
+    ["Штрафи за 30 днів", $$(J.filter((o) => o.issued > M30 && live(o)).reduce((a, o) => a + (o.fine || 0), 0)), ""],
+    ["Звільнено за 30 днів", J.filter((o) => o.issued > M30 && live(o) && ["dismiss", "blacklist"].includes(o.kind)).length, ""],
+    ["Наказів у реєстрі", J.length, ""],
+  ];
+  const rows = J.filter((o) => jMatch(o, f));
+  const depts = [...new Set(J.map((o) => o.dept).filter(Boolean))];
+  const row = (o) => {
+    const t = o.target || {}, [sl, sc] = STATUS(o), ap = o.appeal;
+    const key = [no(o.id), t.name, o.sid, o.kindName, o.violationText, o.reason, o.issuer && o.issuer.name].join(" ").toLowerCase();
+    return `<article class="nsr-row sev-${SEV[o.kind]} ${o.active ? "on" : ""}" data-s="${esc(key)}" data-dept="${esc(o.dept || "")}">
+      <button class="nsr-line" data-a="nsrow" data-id="${o.id}" aria-expanded="false">
+        <span class="nsr-no"><b>${no(o.id)}</b><small>${fmtDT(o.issued)}</small></span>
+        <span class="nsr-who"><b>${esc(t.name || "№" + o.sid)}</b><small>${esc(t.rankName || "")} · №${o.sid}${D[o.dept] ? " · " + esc(D[o.dept].s) : ""}</small></span>
+        <span class="nsr-kind"><span class="nsk sev-${SEV[o.kind]}">${KICON[o.kind] || ""} ${esc(o.kindName)}</span>${o.fine ? `<small>${$$(o.fine)}</small>` : ""}</span>
+        <span class="nsr-viol">${esc(o.violationText)}</span>
+        <span class="nsr-by"><small>Наклав</small>${o.issuer ? esc(o.issuer.name) : "—"}</span>
+        <span class="nsr-st"><span class="chip ${sc}">${sl}</span>${ap ? `<span class="chip ${ap.decision ? "info" : "wait"}">⚖ ${ap.decision ? (ap.decision === "cancel" ? "скаргу задоволено" : "скаргу відхилено") : "скарга"}</span>` : ""}${o.active && o.expires ? `<small>${left(o.expires)}</small>` : ""}</span>
+        <i class="nsr-caret">▸</i>
+      </button>
+      <div class="nsr-doc" hidden></div>
+    </article>`;
+  };
+  return `<section class="nsj">
+    <header class="nsj-head">
+      <img src="sbu-logo.webp" alt="" class="nsj-emb">
+      <div><div class="eyebrow">Служба безпеки штату NG · Регламент «Дисциплінарні стягнення СБУ»</div>
+        <h2>Журнал наказів про дисциплінарні стягнення</h2>
+        <small>Реєстр НС · ${d.rights.head ? "повний доступ Голови СБУ" : "доступ за посадою"} · станом на ${fmtDT(now)}</small></div>
+      <div class="nsj-seal">ДСК</div>
+    </header>
+    <div class="nsj-stats">${stats.map(([l, v, c]) => `<div class="${c}"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    ${pend.length && ["active", "appeal", "all"].includes(f) ? `<div class="nsa"><h3 class="nsj-h"><span>⚖ Скарги на розгляді</span><i></i><b>${pend.length}</b></h3>${pend.map((o) => appealCard(o, d)).join("")}</div>` : ""}
+    <h3 class="nsj-h"><span>Реєстр наказів</span><i></i><b id="nsj-n">${rows.length}</b></h3>
+    <div class="nsj-tools">
+      <div class="aud-f">${JF.map(([k, l]) => `<button class="${k === f ? "on" : ""}" data-a="nsf" data-v="${k}">${l} <small>${J.filter((o) => jMatch(o, k)).length}</small></button>`).join("")}</div>
+      <input class="i" id="nsj-q" type="search" placeholder="Пошук: ім'я, жетон, НС-0001, порушення…" value="${esc(st.q || "")}">
+      ${depts.length > 1 ? `<select class="i" id="nsj-d"><option value="">Усі відділи</option>${depts.map((k) => `<option value="${k}" ${st.qd === k ? "selected" : ""}>${esc((D[k] || {}).s || k)}</option>`).join("")}</select>` : ""}
+    </div>
+    ${rows.length ? `<div class="nsr"><div class="nsr-hd"><span>№ / дата</span><span>Співробітник</span><span>Стягнення</span><span>Порушення</span><span>Наклав</span><span>Стан</span><i></i></div>
+      ${rows.map(row).join("")}<div class="empty nsr-none" hidden>Нічого не знайдено.</div></div>` : '<div class="empty">Записів немає.</div>'}
+  </section>`;
+}
+// пошук і відділ фільтрують рядки без перемальовки (фокус лишається в полі)
+function jApply() {
+  const q = (st.q || "").trim().toLowerCase(), dp = st.qd || "";
+  let n = 0;
+  document.querySelectorAll(".nsr-row").forEach((r) => { const ok = (!q || r.dataset.s.includes(q)) && (!dp || r.dataset.dept === dp); r.hidden = !ok; n += ok; });
+  const none = document.querySelector(".nsr-none"); if (none) none.hidden = !!n;
+  const c = document.getElementById("nsj-n"); if (c) c.textContent = n;
+}
+document.addEventListener("input", (e) => { if (e.target.id === "nsj-q") { st.q = e.target.value; jApply(); } });
+document.addEventListener("change", (e) => { if (e.target.id === "nsj-d") { st.qd = e.target.value; jApply(); } });
+new MutationObserver(() => { const r = document.querySelector(".nsr:not([data-ap])"); if (r) { r.setAttribute("data-ap", ""); if (st.q || st.qd) jApply(); } })
+  .observe(document.body, { childList: true, subtree: true });
 
 function formView(d, staff) {
   const f = st.form || {};
@@ -225,8 +317,36 @@ function spActions(i, d) {
         ${st_ === "paused" && ed ? btn("open", "▶ Відновити") : ""}
         ${st_ === "head" && (R.vvbHead && !mine || R.chief) ? btn("sent", "Погодити й направити Голові", "ok") + btn("return", "↩ На доопрацювання") : ""}
         ${st_ === "sent" && R.resolve ? btn("closed", "Затвердити висновок", "ok") + btn("return", "↩ На доопрацювання ВВБ") : ""}
+        ${st_ !== "closed" && (d.holds || {}).can ? (i.held ? '<span class="chip bad" title="Фігурант під службовим розслідуванням: звільнення неможливе">🔎 Під розслідуванням</span>'
+          : `<button class="btn sm" data-a="holdcase" data-id="${i.id}" title="Роль у Discord і заборона звільнення до закриття справи">🔎 Оголосити фігуранта під розслідуванням</button>`) : ""}
         ${["sent", "closed"].includes(st_) && R.chief && !i.order_id && i.recommend ? `<button class="btn sm gold" data-a="nsinspord" data-id="${i.id}">Застосувати заходи (наказ)</button>` : ""}
         ${(mine && ["open", "paused"].includes(st_)) || R.chief ? btn("deleted", "🗑", "bad") : ""}`;
+}
+
+// фігуранти службових розслідувань: роль «Під службовим розслідуванням» у Discord, звільнення заблоковано
+function holdView(d, staff) {
+  const H = d.holds, D = S.META().depts, me = S.ME().me;
+  const who = (h) => h.target ? `${esc(h.target.rankName)} <b>${esc(h.target.name)}</b> · №${h.sid}${D[h.target.dept] ? " · " + esc(D[h.target.dept].s) : ""}` : "№" + h.sid;
+  const card = (h, on) => `<article class="doc hold-row st-${on ? "wait" : "ok"}">
+      <div class="doc-no"><b>${on ? "🔎 Триває" : "✔ Завершено"}</b><span>з ${fmtDT(h.since)}</span></div>
+      <div class="doc-main"><div class="doc-title">${who(h)}</div>
+        <div class="doc-line"><span>Підстава</span>${esc(h.reason || "—")}${h.case ? ` · <span>Справа</span><a href="#/disc/insp/${h.case.id}">${esc(h.case.regno || "СП-" + h.case.id)}</a>` : ""}</div>
+        <div class="small muted">Оголосив: ${esc(h.by)}${h.ended ? ` · завершено ${fmtDT(h.ended)} (${esc(h.endedBy || "—")})${h.endNote ? ` · ${esc(h.endNote)}` : ""}` : ""}</div></div>
+      <div class="doc-side">${on && H.can ? `<button class="btn sm ok" data-a="holdend" data-sid="${h.sid}">Завершити</button>` : ""}</div>
+    </article>`;
+  const busy = new Set(H.active.map((h) => h.sid));
+  const f = st.hold || {};
+  return `${H.can ? `<form class="card" data-f="holdnew" style="margin-bottom:16px"><header><h3>Оголосити службове розслідування</h3></header>
+      <div class="form-grid">
+        <label class="f wide"><span>Співробітник</span><select class="i" id="hd-sid"><option value="">— оберіть —</option>${staff.filter((p) => p.sid !== me.sid && !busy.has(p.sid))
+          .map((p) => `<option value="${p.sid}" ${String(p.sid) === String(f.sid) ? "selected" : ""}>${esc(p.name)} · ${esc(p.rankName)} · ${esc((D[p.dept] || {}).s || "")} · ${p.sid}</option>`).join("")}</select></label>
+        <label class="f wide"><span>Підстава (коротко)</span><input class="i" id="hd-reason" maxlength="500" placeholder="Напр.: перевищення повноважень під час затримання 17.12" value="${esc(f.reason || "")}"></label>
+      </div>
+      <p class="note">Бот видасть роль <b>«Під службовим розслідуванням»</b> у Discord і надішле людині сповіщення. До завершення <b>звільнення неможливе</b>: ні рапортом за власним бажанням, ні перенесенням в архів (дисциплінарне звільнення наказом — можливе). Якщо оголосити з картки справи ВВБ — статус завершиться сам, коли висновок затвердять або справу видалять.</p>
+      <div><button class="btn gold" type="submit">Оголосити</button></div></form>` : ""}
+    <h3 class="hold-h">Тривають${H.active.length ? ` · ${H.active.length}` : ""}</h3>
+    ${H.active.length ? `<div class="docs">${H.active.map((h) => card(h, true)).join("")}</div>` : '<div class="empty">Зараз нікого не оголошено фігурантом розслідування.</div>'}
+    ${H.past.length ? `<h3 class="hold-h" style="margin-top:20px">Завершені</h3><div class="docs">${H.past.map((h) => card(h, false)).join("")}</div>` : ""}`;
 }
 
 function inspView(d, staff) {
@@ -303,11 +423,13 @@ async function view() {
   }
   const R = d.rights;
   const tabs = [["mine", "Мої стягнення"], ...(R.journal ? [["journal", "Журнал наказів"]] : []), ...(R.kinds.length ? [["new", "Новий наказ"]] : []),
-    ...(R.vvb || R.chief || R.resolve ? [["insp", "Службові перевірки"]] : [])];
+    ...(R.vvb || R.chief || R.resolve ? [["insp", "Службові перевірки"]] : []),
+    ...(d.holds && (d.holds.can || d.holds.active.length || d.holds.past.length) ? [["hold", `Під розслідуванням${d.holds.active.length ? ` · ${d.holds.active.length}` : ""}`]] : [])];
   const t = tabs.find((x) => x[0] === st.tab) ? st.tab : "mine";
   const head = tabs.length > 1 ? `<div class="tabs">${tabs.map(([v, l]) => `<button class="tb ${t === v ? "on" : ""}" data-a="nstab" data-v="${v}">${l}</button>`).join("")}</div>` : "";
   let body;
   if (t === "journal") body = journalView(d);
+  else if (t === "hold") body = holdView(d, d.holds.can ? await S.cached("/api/structure") : []);
   else if (t === "new" || t === "insp") {
     // список співробітників потрібен лише формам (наказ, справа) — перегляд і перелік справ без нього
     const staff = t === "new" || st.insp ? await S.cached("/api/structure") : (S.cache.staff || []);
@@ -330,6 +452,14 @@ Object.assign(S.actions, {
   spmatdel: (b) => { spRead(); st.insp.data.mats.splice(+b.dataset.n, 1); S.render(); },
   nstab: (b) => { st.tab = b.dataset.v; st.insp = null; st.spView = null; S.render(); },
   nsf: (b) => { st.f = b.dataset.v; S.render(); },
+  nsrow: (b) => {
+    const r = b.closest(".nsr-row"), box = r.querySelector(".nsr-doc"), open = box.hidden;
+    if (open && !box.innerHTML) {
+      const o = JMAP[b.dataset.id], d = S.cache.disc, me = S.ME().me;
+      box.innerHTML = order(o, S.META().depts, { head: d.rights.head, del: d.rights.chief || (o.issuer && o.issuer.sid === me.sid) });
+    }
+    box.hidden = !open; r.classList.toggle("open", open); b.setAttribute("aria-expanded", open);
+  },
   nsappeal: (b) => run(b, async () => {
     const text = prompt("Скарга Голові СБУ (п. 4.1): чому стягнення незаконне чи необґрунтоване?", "");
     if (text === null) return;
@@ -360,6 +490,17 @@ Object.assign(S.actions, {
     else if (!confirm(ask)) return;
     await call(`/api/inspections/${b.dataset.id}/move`, { json: { to, note } }); toast("Готово"); await S.refreshMe(); S.render();
   }),
+  holdend: (b) => run(b, async () => {
+    const note = prompt("Завершити службове розслідування: роль у Discord знімається, звільнення знову можливе.\nПідсумок (необов'язково):", "");
+    if (note === null) return;
+    await call(`/api/holds/${b.dataset.sid}/end`, { json: { note } }); toast("Розслідування завершено"); S.render();
+  }),
+  holdcase: (b) => run(b, async () => {
+    const i = S.cache.disc.inspections.find((x) => x.id === +b.dataset.id);
+    const reason = prompt(`Оголосити ${i.target ? i.target.name : "№" + i.sid} фігурантом службового розслідування?\nРоль у Discord, звільнення неможливе до закриття справи.\nПідстава:`, i.title || "");
+    if (reason === null) return;
+    await call("/api/holds", { json: { sid: i.sid, reason, inspection: i.id } }); toast("Оголошено: роль видається в Discord"); S.render();
+  }),
   nsinspord: (b) => {
     const i = S.cache.disc.inspections.find((x) => x.id === +b.dataset.id);
     st.form = { sid: i.sid, violation: "other", kind: i.recommend, reason: i.conclusion, inspection: i.id };
@@ -386,6 +527,14 @@ S.forms.nsissue = async (f) => run(f.querySelector("button[type=submit]"), async
   const r = await call("/api/discipline", { json: b });
   toast("Наказ оголошено");
   await nsImage(r.id); st.form = null; st.nsFiles = null; st.tab = "journal"; await S.refreshMe(); S.render();
+});
+S.forms.holdnew = async (f) => run(f.querySelector("button[type=submit]"), async () => {
+  const b = { sid: S.$("#hd-sid").value, reason: S.$("#hd-reason").value.trim() };
+  st.hold = b;
+  if (!b.sid) throw new Error("Оберіть співробітника.");
+  if (b.reason.length < 5) throw new Error("Вкажіть підставу.");
+  if (!confirm("Оголосити службове розслідування? Бот видасть роль у Discord, звільнення стане неможливим до завершення.")) return;
+  await call("/api/holds", { json: b }); st.hold = null; toast("Оголошено: роль видається в Discord"); S.render();
 });
 S.forms.nsinsp = async (f) => run(f.querySelector("button[type=submit]"), async () => {
   const i = spRead();

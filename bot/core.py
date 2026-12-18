@@ -1285,6 +1285,9 @@ async def create_rap(u: dict, body: dict) -> dict:
         data["to"] = to
     elif t == "dismiss" and not data["reason"]:
         raise Fail("Напишіть текст рапорту.")
+    if t == "dismiss":
+        import flags
+        await flags.dismiss_block(u["sid"])
     elif t == "refund":
         try:
             amount = int(float(str(body.get("amount") or 0).replace(" ", "").replace("$", "")))
@@ -1313,6 +1316,9 @@ async def decide_rap(actor: dict, rap_id: int, decision: str, note: str = "") ->
         raise Fail("Ви не можете розглядати цей рапорт.", 403)
     ok = decision == "ok"
     reason = rej_reason(decision, note)
+    if ok and r["type"] == "dismiss":  # під службовим розслідуванням звільнення неможливе (оголосити могли вже після подання рапорту)
+        import flags
+        await flags.dismiss_block(r["by_sid"])
     if ok and r["type"] == "promo":  # за час розгляду звання могли змінити наказом або анулювати звіти — тоді рапорт застарів
         import promo
         target, data = await user(r["by_sid"]), json.loads(r["data"] or "{}")
@@ -1898,6 +1904,11 @@ async def member_left(member: discord.Member):
 async def offboard(sid: int, reason: str):
     """Співробітник більше не в СБУ (звільнення, архів, вихід / кік із Discord): особисті документи прибираються.
     Збій тут не скасовує саме звільнення — лише пишеться в журнал."""
+    try:
+        import flags
+        await flags.on_user_gone(sid, f"Звільнено / вибув: {reason}")
+    except Exception:
+        log.exception("Статус розслідування №%s (%s)", sid, reason)
     try:
         await db.run("UPDATE callsigns SET status='cancel' WHERE sid=? AND status='wait'", sid)
         import cars

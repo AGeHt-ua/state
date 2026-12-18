@@ -52,3 +52,104 @@
 .sr-view .sr-blank{white-space:normal}
 .sp-mat{display:grid;grid-template-columns:200px 1fr 1fr auto;gap:8px;margin-bottom:6px}
 @media (max-width:760px){.sp-mat{grid-template-columns:1fr auto;padding:8px;border:1px solid var(--line);margin-bottom:8px}.sp-mat>select,.sp-mat>input{grid-column:1/-1}.sp-mat>button{grid-column:1/-1;justify-self:end}}
+/* службові розслідування: фігуранти */
+.hold-h{font:600 11px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin:4px 0 10px}
+.hold-me{border-left:3px solid #e67e22}
+.hold-row .doc-line a{color:var(--gold2)}
+
+/* ===== Журнал наказів — реєстр НС у стилі СБУ ===== */
+.nsj{display:grid;gap:16px}
+.nsj-head{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:18px;align-items:center;padding:18px 22px;overflow:hidden;
+  border:1px solid var(--line2);border-top:3px solid var(--gold);background:linear-gradient(110deg,rgba(201,160,90,.10),transparent 55%),var(--panel);animation:rise .4s both}
+.nsj-head::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 22px,rgba(201,160,90,.035) 22px 23px)}
+.nsj-emb{width:64px;height:64px;object-fit:contain;filter:drop-shadow(0 6px 16px rgba(201,160,90,.25))}
+.nsj-head h2{font:22px var(--display);letter-spacing:.02em;margin:6px 0 4px;color:var(--fg)}
+.nsj-head small{font:11.5px var(--mono);color:var(--dim)}
+.nsj-seal{font:700 13px var(--mono);letter-spacing:.3em;color:var(--bad);border:2px solid var(--bad);padding:6px 8px 6px 12px;transform:rotate(-6deg);opacity:.85}
+.nsj-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line2);background:var(--panel)}
+.nsj-stats div{display:grid;gap:4px;padding:14px 16px;border-right:1px solid var(--line)}
+.nsj-stats div:last-child{border-right:0}
+.nsj-stats b{font:24px var(--display);color:var(--gold2)}
+.nsj-stats span{font:10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.nsj-stats .bad b{color:var(--bad)}.nsj-stats .warn b{color:var(--warn)}
+.nsj-stats .warn{background:var(--warn-soft)}
+.nsj-h{display:flex;align-items:center;gap:12px;font:600 11px var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--gold);margin:6px 0 0}
+.nsj-h i{flex:1;height:1px;background:linear-gradient(90deg,var(--gold),transparent)}
+.nsj-h b{font:12px var(--mono);color:var(--fg);border:1px solid var(--line2);padding:2px 8px}
+.nsj-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.nsj-tools .aud-f{margin:0}
+.nsj-tools .aud-f small{opacity:.6;margin-left:2px}
+.nsj-tools #nsj-q{flex:1;min-width:220px}
+.nsj-tools #nsj-d{width:auto}
+
+/* скарги: досьє */
+.nsa{display:grid;gap:14px}
+.nsa-card{--sv:var(--warn);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);border:1px solid var(--line2);border-left:4px solid var(--warn);
+  background:linear-gradient(90deg,rgba(217,162,61,.07),transparent 40%),var(--panel);animation:rise .4s both}
+.nsa-left{display:grid;gap:14px;align-content:start;padding:18px 20px;border-right:1px dashed var(--line2)}
+.nsa-right{padding:18px 20px;background:rgba(0,0,0,.18)}
+.nsa-right .ns{box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.nsa-right .ns-body{max-width:100%}.nsa-right .ns-stamp,.nsa-right .ns-appeal{display:none}
+.nsa-tag{justify-self:start;font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-ink);background:var(--warn);padding:4px 10px}
+.nsa-who{display:flex;gap:14px;align-items:center}
+.nsa-ava{flex:none;width:48px;height:48px;display:grid;place-items:center;font:22px var(--display);color:var(--gold2);border:1px solid var(--gold);background:var(--gold-soft)}
+.nsa-name{font:18px var(--display);margin:2px 0}
+.nsa-facts{display:grid;gap:0;margin:0;border:1px solid var(--line)}
+.nsa-facts div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px;padding:7px 12px;border-bottom:1px solid var(--line)}
+.nsa-facts div:last-child{border-bottom:0}
+.nsa-facts dt{font:10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:2px}
+.nsa-facts dd{margin:0;font-size:13.5px}.nsa-facts dd.bad{color:var(--bad);font-weight:600}
+.nsa-text blockquote{margin:6px 0 0;padding:12px 14px;border-left:3px solid var(--gold);background:var(--bg2);font:14.5px/1.6 "PT Serif",Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.nsa-act{display:flex;flex-wrap:wrap;gap:8px}
+
+/* вид стягнення — бейдж */
+.nsk{display:inline-flex;align-items:center;gap:5px;font:600 11.5px var(--mono);letter-spacing:.04em;padding:3px 8px;border:1px solid currentColor;white-space:nowrap}
+.nsk.sev-low{color:#a89f8f}.nsk.sev-mid{color:#e0a23e}.nsk.sev-high{color:#e06a55}.nsk.sev-crit{color:#ff6b5e;background:rgba(125,20,16,.25)}
+
+/* реєстр */
+.nsr{border:1px solid var(--line2);background:var(--panel)}
+.nsr-hd,.nsr-line{display:grid;grid-template-columns:118px minmax(0,1.3fr) 170px minmax(0,1.4fr) minmax(0,.9fr) 170px 18px;gap:14px;align-items:center}
+.nsr-hd{padding:9px 16px 9px 20px;font:10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line2);background:var(--bg2)}
+.nsr-row{--sv:var(--warn);position:relative;border-bottom:1px solid var(--line)}
+.nsr-row:last-of-type{border-bottom:0}
+.nsr-row.sev-low{--sv:#8a8070}.nsr-row.sev-mid{--sv:#c98a2a}.nsr-row.sev-high{--sv:#b8402f}.nsr-row.sev-crit{--sv:#d23a2e}
+.nsr-row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--sv);opacity:.35}
+.nsr-row.on::before{opacity:1}
+.nsr-line{width:100%;padding:11px 16px 11px 20px;text-align:left;background:none;border:0;cursor:pointer;transition:background .15s}
+.nsr-line:hover{background:rgba(201,160,90,.06)}
+.nsr-row.open .nsr-line{background:rgba(201,160,90,.09)}
+.nsr-line>span{min-width:0}
+.nsr-line small{display:block;font:11px var(--mono);color:var(--dim);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nsr-no b{font:600 13px var(--mono);color:var(--gold2);letter-spacing:.04em}
+.nsr-who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nsr-viol{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nsr-by{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nsr-st{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.nsr-st small{width:100%;margin:0}
+.nsr-caret{font-style:normal;color:var(--gold);transition:transform .2s}
+.nsr-row.open .nsr-caret{transform:rotate(90deg)}
+.nsr-row:not(.on) .nsr-line{opacity:.78}
+.nsr-doc{padding:4px 20px 18px 24px;animation:rise .25s both}
+.nsr-none{border:0}
+
+@media (max-width:1100px){
+  .nsj-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.nsj-stats div:nth-child(3){border-right:0}
+  .nsa-card{grid-template-columns:1fr}.nsa-left{border-right:0;border-bottom:1px dashed var(--line2)}
+  .nsr-hd{display:none}
+  .nsr-line{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"no st" "who kind" "viol viol" "by caret";gap:6px 12px}
+  .nsr-no{grid-area:no}.nsr-who{grid-area:who}.nsr-kind{grid-area:kind;justify-self:end;text-align:right}.nsr-viol{grid-area:viol}
+  .nsr-by{grid-area:by}.nsr-st{grid-area:st;justify-content:flex-end}.nsr-caret{grid-area:caret;justify-self:end}
+  .nsr-st small{width:auto}
+}
+@media (max-width:640px){
+  .nsj-head{grid-template-columns:44px minmax(0,1fr);padding:14px}.nsj-emb{width:44px;height:44px}.nsj-seal{display:none}.nsj-head h2{font-size:17px}
+  .nsj-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.nsj-stats div{border-bottom:1px solid var(--line)}
+  .nsa-facts div{grid-template-columns:1fr;gap:2px}
+  .nsa-left,.nsa-right{padding:14px}
+  .nsr-doc{padding:4px 8px 14px}
+  .nsr-line{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"no caret" "who who" "kind kind" "st st" "viol viol" "by by"}
+  .nsr-kind,.nsr-st{justify-self:start;text-align:left;justify-content:flex-start}
+  .nsr-kind{display:flex;gap:8px;align-items:center}.nsr-kind small{margin:0}
+  .nsr-st small{width:auto}
+  .nsr-by small{display:inline;margin-right:6px}
+}
