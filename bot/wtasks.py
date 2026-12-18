@@ -241,6 +241,7 @@ async def create(u: dict, b: dict) -> dict:
                            x["target"], "open", 1 if b.get("repeat") else 0, u["sid"], now_ms(), now_ms())
         await register()
     await db.audit(u["sid"], "Поставлено завдання тижня", None, f"{CATS[x['cat']][0]} · {x['title']} · ціль {x['target']} · {week_label(w)}")
+    await check_done(tid)  # ціль могла бути досягнута ще до створення (звіти тижня вже є)
     t = await _row(tid)
     if w == cur:
         asyncio.create_task(announce(t, u))
@@ -554,6 +555,8 @@ async def loop():
                     _dirty.clear()
                     await asyncio.sleep(5)
                     await register()
+                    for r in await db.all("SELECT id FROM wtasks WHERE week=? AND status='open'", cur):
+                        await check_done(r["id"])  # напр., ціль досягнуто ще до створення завдання
                     await refresh_board()
                     last = loop_t
                     if not tidied:  # раз після запуску: службові «закріпив повідомлення» тощо
