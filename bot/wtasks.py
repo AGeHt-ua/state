@@ -11,8 +11,8 @@
   (у формі звіту теж), тож бали самі йдуть у тижневі бали, премії й підвищення. Такі звіти підтверджує лише
   керівництво, яке ставить завдання (core.can_approve_act).
 
-У Discord (канал «tasks_copy») — жива дошка тижня: одне повідомлення, яке оновлюється після кожного звіту,
-і окреме сповіщення з пінгом ролі про кожне нове завдання."""
+У Discord (канал «tasks_copy») — ОДНЕ повідомлення (банер + жива дошка), яке лише редагується після кожного звіту
+й на новий тиждень; пінг ролі про нове завдання зникає сам за кілька хвилин."""
 import asyncio
 import json
 import logging
@@ -287,14 +287,13 @@ async def act(u: dict, tid: int, action: str, b: dict) -> dict:
 
 
 async def check_done(tid: int):
-    """Ціль досягнуто → «Виконано» (раз) і коротке повідомлення в канал."""
+    """Ціль досягнуто → «Виконано» (раз); на дошці — ✅."""
     t = await db.one("SELECT * FROM wtasks WHERE id=?", tid)
     if not t or t["status"] != "open" or now_ms() >= week_end(t["week"]) + GRACE:
         return
     p = await progress(t)
     if p["n"] >= int(t["target"] or 1):
         await db.run("UPDATE wtasks SET status='done', done_at=?, updated=? WHERE id=? AND status='open'", now_ms(), now_ms(), tid)
-        asyncio.create_task(announce_done(await db.one("SELECT * FROM wtasks WHERE id=?", tid), p))
 
 
 async def on_act(a: dict):
@@ -317,29 +316,30 @@ async def on_act(a: dict):
         log.exception("Завдання тижня: звіт №%s", a.get("id"))
 
 
-# ---------------------------------------------------------------- Discord
-def bar(pct: int, n: int = 10) -> str:
+# ---------------------------------------------------------------- Discord: одне повідомлення-дошка
+# У каналі «tasks_copy» живе ОДНЕ повідомлення (банер + дошка), яке лише редагується: новий тиждень, нові завдання,
+# прогрес — усе в ньому. Пінг ролі про нове завдання — коротким повідомленням, яке бот сам видаляє за PING_TTL.
+BANNER = f"{config.SITE_URL.rstrip('/')}/site/tasks-banner.png?v=1"
+PING_TTL = 300
+CELL = {"easy": "🟩", "mid": "🟨", "hard": "🟥"}
+
+
+def bar(pct: int, n: int = 10, cell: str = "🟩") -> str:
     k = max(0, min(n, round(pct / 100 * n)))
-    return "▰" * k + "▱" * (n - k)
+    return cell * k + "⬛" * (n - k)
 
 
 def _icon(x: dict) -> str:
-    return {"done": "✅", "fail": "❌", "cancel": "▫️"}.get(x["state"], "🟡" if x["n"] else "⬜")
-
-
-def _goal(x: dict) -> str:
-    unit = f"{x['actName']}" if x["mode"] == "act" else "одиниць"
-    return f"{x['target']} × {unit} · {x['pts']} б. за одиницю"
+    return {"done": "✅", "fail": "❌", "cancel": "▫️"}.get(x["state"], "🔸" if x["n"] else "▪️")
 
 
 def _line(x: dict) -> str:
     head = f"{_icon(x)} **{style.esc(x['title'])}**"
     if x["state"] == "cancel":
         return f"{head} · ~~скасовано~~"
-    prog = f"`{bar(x['pct'])}` **{x['n']}/{x['target']}** · {x['pct']}%"
-    extra = [f"{x['pts']} б./од."]
-    if x["mode"] == "act":
-        extra.insert(0, style.esc(x["actName"]))
+    prog = f"{bar(x['pct'], 10, CELL.get(x['cat'], '🟩'))} `{x['n']}/{x['target']}` **{x['pct']}%**"
+    extra = [style.esc(x["actName"])] if x["mode"] == "act" else []
+    extra.append(f"{x['pts']} б./од.")
     if x["wait"]:
         extra.append(f"+{x['wait']} на перевірці")
     if x["who"]:
@@ -347,157 +347,128 @@ def _line(x: dict) -> str:
     return f"{head}\n{prog}\n-# {' · '.join(extra)}"
 
 
-def _fields(name: str, lines: list[str]) -> list[tuple[str, str]]:
-    """Рядки категорії → поля embed до 1024 символів (довгий перелік — у кілька полів)."""
-    out, cur = [], ""
-    for ln in lines:
-        ln = ln[:1000]
-        if cur and len(cur) + len(ln) + 2 > 1024:
-            out.append(cur)
-            cur = ""
-        cur = f"{cur}\n\n{ln}" if cur else ln
-    if cur:
-        out.append(cur)
-    return [(name if i == 0 else f"{name} (далі)", v) for i, v in enumerate(out)]
-
-
-async def board_embed(w: int) -> discord.Embed | None:
-    items = await week_items(w)
-    if not items:
-        return None
-    live = [x for x in items if x["status"] != "cancel"]
-    done = sum(1 for x in live if x["state"] == "done")
-    pct = round(100 * done / len(live)) if live else 0
-    over = now_ms() >= week_end(w)
-    color = style.GREEN if live and done == len(live) else (style.GRAY if over else style.GOLD)
-    desc = [f"**Виконано {done} з {len(live)}** · `{bar(pct, 14)}` {pct}%", ""]
-    desc.append("🏁 **Тиждень завершено.** Підсумок нижче." if over else
-                "Подавайте звіти в ЄІС «Сова» → **Завдання тижня** або звичайним службовим звітом — зараховується автоматично після підтвердження.")
-    e = discord.Embed(title=f"📋 ЗАВДАННЯ ТИЖНЯ · {week_label(w)}", description="\n".join(desc), color=color, url=site_url())
-    e.set_author(name=style.AUTHOR, icon_url=style.LOGO, url=config.SITE_URL)
-    e.set_thumbnail(url=style.LOGO)
-    nfields = 0
-    for k, (cname, ic, _) in CATS.items():
-        xs = [x for x in items if x["cat"] == k]
-        if not xs:
-            continue
-        d = sum(1 for x in xs if x["state"] == "done")
-        for name, val in _fields(f"{ic} {cname.upper()} · {d}/{len([x for x in xs if x['status'] != 'cancel'])}", [_line(x) for x in xs]):
-            if nfields < 22 and len(e) + len(name) + len(val) < 5600:
-                e.add_field(name=name, value=val, inline=False)
-                nfields += 1
+def _top(items: list[dict], n: int = 5) -> list[tuple[str, int]]:
     pts: dict[int, list] = {}
     for x in items:
         for wh in x["who"]:
             s = pts.setdefault(wh["sid"], [wh["name"], 0])
             s[1] += wh["units"] * x["pts"]
-    top = sorted(pts.values(), key=lambda v: -v[1])[:5]
-    if top and nfields < 24:
-        medal = ["🥇", "🥈", "🥉", "4.", "5."]
-        e.add_field(name="🏅 НАЙБІЛЬШИЙ ВНЕСОК", value="\n".join(f"{medal[i]} {style.esc(n)} — **{p} б.**" for i, (n, p) in enumerate(top)), inline=False)
-    e.set_footer(text=("Підсумок тижня" if over else "Оновлюється автоматично") + " · ЄІС «Сова»", icon_url=style.LOGO)
-    e.timestamp = datetime.now(timezone.utc)
-    return e
+    return [tuple(v) for v in sorted(pts.values(), key=lambda v: -v[1])[:n]]
+
+
+async def board_embeds(w: int | None = None) -> list[discord.Embed]:
+    """Банер, три блоки (Легкі / Середні / Важкі — кожен свого кольору) і підсумок. Discord: до 6000 символів на всі embed разом."""
+    w = w or core.week_start(0)
+    items = await week_items(w)
+    live = [x for x in items if x["status"] != "cancel"]
+    done = sum(1 for x in live if x["state"] == "done")
+    pct = round(100 * done / len(live)) if live else 0
+    banner = discord.Embed(color=style.GREEN if live and done == len(live) else style.GOLD, url=site_url())
+    banner.set_image(url=BANNER)
+    out = [banner]
+    budget = 5200 // 3  # на кожну категорію; решта — підсумок
+    for k, (cname, ic, color) in CATS.items():
+        xs = [x for x in items if x["cat"] == k]
+        lx = [x for x in xs if x["status"] != "cancel"]
+        d = sum(1 for x in lx if x["state"] == "done")
+        body, hidden = "", 0
+        for x in xs:
+            ln = _line(x)
+            if len(body) + len(ln) + 2 > budget - 60:
+                hidden += 1
+                continue
+            body = f"{body}\n\n{ln}" if body else ln
+        if hidden:
+            body += f"\n\n-# …ще {hidden} — у «Сові»"
+        e = discord.Embed(title=f"{ic} {cname.upper()}" + (f"  ·  {d}/{len(lx)}" if lx else ""),
+                          description=body or "-# Завдань цієї категорії на тиждень немає.", color=color if lx else style.GRAY)
+        out.append(e)
+    left = max(0, -(-(week_end(w) - now_ms()) // core.DAY))
+    head = [f"### 📅 Тиждень {week_label(w)}"]
+    if live:
+        head += [f"Виконано **{done}** з **{len(live)}** завдань", f"{bar(pct, 12)} **{pct}%**"]
+    else:
+        head.append("Завдань ще немає — щойно керівництво їх поставить, вони з'являться тут.")
+    head.append(f"⏳ До кінця тижня: **{left} дн.**" if left else "🏁 Тиждень завершується")
+    sm = discord.Embed(description="\n".join(head), color=style.GOLD, url=site_url())
+    medal = ["🥇", "🥈", "🥉", "4.", "5."]
+    t5 = _top(items)
+    if t5:
+        sm.add_field(name="🏅 Найбільший внесок", value="\n".join(f"{medal[i]} {style.esc(n)[:40]} — **{p} б.**" for i, (n, p) in enumerate(t5)), inline=True)
+    prev = [x for x in await week_items(w - 7 * core.DAY) if x["status"] != "cancel"]
+    if prev:
+        pd = sum(1 for x in prev if x["state"] == "done")
+        best = _top(prev, 1)
+        sm.add_field(name="📊 Минулий тиждень", value=f"Виконано **{pd}** з **{len(prev)}**\n{bar(round(100 * pd / len(prev)), 8)}"
+                     + (f"\n🥇 {style.esc(best[0][0])[:40]} — {best[0][1]} б." if best else ""), inline=True)
+    sm.add_field(name="ℹ️ Як виконати", inline=False,
+                 value="ЄІС «Сова» → **Завдання тижня** → «Подати звіт» або звичайний службовий звіт. "
+                       "Ціль спільна для всієї СБУ; бали за одиницю — до тижневих балів після підтвердження.")
+    sm.set_footer(text="Оновлюється автоматично · ЄІС «Сова»", icon_url=style.LOGO)
+    sm.timestamp = datetime.now(timezone.utc)
+    out.append(sm)
+    return out
 
 
 def _view() -> discord.ui.View:
     v = discord.ui.View()
-    v.add_item(discord.ui.Button(label="Завдання тижня в «Сові»", url=site_url(), emoji="🦉"))
+    v.add_item(discord.ui.Button(label="Відкрити в «Сові»", url=site_url(), emoji="🦉"))
     return v
 
 
 async def refresh_board(w: int | None = None):
-    """Створити або оновити дошку тижня (одне повідомлення на тиждень). Збій Discord не ламає дій на сайті."""
+    """Єдине повідомлення-дошка: є — редагуємо, немає (видалили / змінили канал) — створюємо й закріплюємо.
+    Збій Discord не ламає дій на сайті."""
     async with _board_lock:
         try:
-            w = w or core.week_start(0)
             ch = await core.channel("tasks_copy")
             if not ch:
                 return
-            boards = await db.get_setting("wt_boards", {})
-            e = await board_embed(w)
-            b = boards.get(str(w))
-            if b:
+            embeds = await board_embeds()
+            b = await db.get_setting("wt_board", {})
+            if b and str(b.get("ch")) == str(ch.id):
                 try:
-                    msg = ch.get_partial_message(int(b["msg"])) if str(ch.id) == str(b["ch"]) else None
-                    if msg:
-                        if e:
-                            await msg.edit(embed=e, view=_view())
-                        else:
-                            await msg.delete()
-                            boards.pop(str(w))
-                            await db.set_setting("wt_boards", boards)
-                        return
+                    await ch.get_partial_message(int(b["msg"])).edit(content=None, embeds=embeds, view=_view())
+                    return
                 except discord.NotFound:
                     pass
-            if not e:
-                return
-            msg = await ch.send(embed=e, view=_view(), allowed_mentions=discord.AllowedMentions.none())
+            msg = await ch.send(embeds=embeds, view=_view(), allowed_mentions=discord.AllowedMentions.none())
             try:
                 await msg.pin(reason="Дошка завдань тижня")
-                old = boards.get(str(w - 7 * core.DAY)) or next((v for k, v in sorted(boards.items()) if int(k) < w), None)
-                if old and str(old.get("ch")) == str(ch.id):
-                    try:
-                        await ch.get_partial_message(int(old["msg"])).unpin(reason="Тиждень завершено")
-                    except discord.HTTPException:
-                        pass
             except discord.HTTPException:
                 pass
-            boards[str(w)] = {"ch": str(ch.id), "msg": str(msg.id)}
-            boards = dict(sorted(boards.items())[-12:])
-            await db.set_setting("wt_boards", boards)
+            await db.set_setting("wt_board", {"ch": str(ch.id), "msg": str(msg.id)})
         except Exception:
             log.exception("Завдання тижня: дошка")
 
 
-def board_link(boards: dict, w: int) -> str | None:
-    b = boards.get(str(w))
+def board_link(b: dict | None) -> str | None:
     g = core.guild()
-    return f"https://discord.com/channels/{g.id}/{b['ch']}/{b['msg']}" if b and g else None
+    return f"https://discord.com/channels/{g.id}/{b['ch']}/{b['msg']}" if b and b.get("msg") and g else None
+
+
+async def ping(text: str):
+    """Пінг ролі (адмін-панель → Згадки «tasks_copy») коротким повідомленням, яке зникає за PING_TTL:
+    сповіщення люди отримують, а в каналі лишається тільки дошка."""
+    try:
+        ch = await core.channel("tasks_copy")
+        roles = docpost.key_roles("tasks_copy")
+        if not ch or not roles:
+            return
+        m = docpost.mentions([], roles=roles)
+        link = board_link(await db.get_setting("wt_board", {}))
+        msg = await ch.send(content=f"{m['content']} {text}" + (f" → {link}" if link else ""), allowed_mentions=m["allowed_mentions"],
+                            suppress_embeds=True)
+        await msg.delete(delay=PING_TTL)
+    except Exception:
+        log.exception("Завдання тижня: пінг")
 
 
 async def announce(t: dict, u: dict | None):
-    """Сповіщення про нове завдання з пінгом ролі (адмін-панель → Згадки «tasks_copy»)."""
-    try:
-        ch = await core.channel("tasks_copy")
-        if not ch:
-            return
-        await refresh_board(t["week"])
-        x = await present(t)
-        cname, ic, color = CATS[x["cat"]]
-        lines = [f"## {style.esc(x['title'])}"]
-        if x["descr"]:
-            lines.append(style.esc(x["descr"])[:1500])
-        lines += ["", f"**Категорія:** {ic} {cname}", f"**Ціль:** {x['target']}" + (f" × {style.esc(x['actName'])}" if x["mode"] == "act" else " одиниць"),
-                  f"**Бали:** {x['pts']} б. за одиницю (до тижневих балів)", f"**Тиждень:** {week_label(x['week'])}"]
-        if u:
-            lines.append(f"**Поставив:** {style.esc(_who(u))}")
-        lines += ["", "Як виконати: ЄІС «Сова» → **Завдання тижня** → «Подати звіт»" +
-                  (" або звичайний службовий звіт цього типу." if x["mode"] == "act" else " (або в формі звіту — пункт «Завдання тижня: …»). Підтверджує керівництво.")]
-        e = discord.Embed(title="🆕 НОВЕ ЗАВДАННЯ ТИЖНЯ", description="\n".join(lines)[:4000], color=color, url=site_url(f"tasks/{x['id']}"))
-        e.set_author(name=style.AUTHOR, icon_url=style.LOGO, url=config.SITE_URL)
-        e.set_footer(text="ЄІС «Сова» · завдання для всієї СБУ", icon_url=style.LOGO)
-        v = _view()
-        link = board_link(await db.get_setting("wt_boards", {}), t["week"])
-        if link:
-            v.add_item(discord.ui.Button(label="Дошка тижня", url=link, emoji="📋"))
-        await ch.send(embed=e, view=v, **docpost.mentions([], roles=docpost.key_roles("tasks_copy")))
-    except Exception:
-        log.exception("Завдання тижня №%s: сповіщення", t.get("id"))
-
-
-async def announce_done(t: dict, p: dict):
-    try:
-        ch = await core.channel("tasks_copy")
-        if not ch:
-            return
-        who = ", ".join(f"{style.esc(w['name'])} ({w['units']})" for w in p["who"][:8])
-        e = discord.Embed(title="✅ ЗАВДАННЯ ТИЖНЯ ВИКОНАНО",
-                          description=f"**{style.esc(t['title'])}** — {p['n']}/{t['target']}" + (f"\n\n👤 {who}" if who else ""), color=style.GREEN)
-        e.set_author(name=style.AUTHOR, icon_url=style.LOGO, url=config.SITE_URL)
-        await ch.send(embed=e, view=_view(), allowed_mentions=discord.AllowedMentions.none())
-    except Exception:
-        log.exception("Завдання тижня №%s: повідомлення про виконання", t.get("id"))
+    """Нове завдання: дошка оновлюється одразу, роль отримує пінг (повідомлення зникне саме)."""
+    await refresh_board()
+    cname, ic, _ = CATS.get(t["cat"], ("", "", 0))
+    await ping(f"🆕 Нове завдання тижня ({ic} {cname}): **{style.esc(t['title'])}**")
 
 
 def touch():
@@ -507,10 +478,9 @@ def touch():
 
 # ---------------------------------------------------------------- тиждень
 async def rollover(cur: int):
-    """Новий тиждень: дошка минулого — у підсумок, невиконані — «Не виконано», щотижневі — копії на новий тиждень."""
+    """Новий тиждень: невиконані — «Не виконано», щотижневі — копії на новий тиждень, дошка — на новий тиждень."""
     prev = core.week_start(1)
     await db.run("UPDATE wtasks SET status='fail', updated=? WHERE week<? AND status='open'", now_ms(), cur)
-    await refresh_board(prev)
     made = []
     for t in await db.all("SELECT * FROM wtasks WHERE week=? AND repeat=1 AND status NOT IN ('deleted','cancel')", prev):
         if await db.one("SELECT id FROM wtasks WHERE parent=? AND week=?", t["id"], cur):
@@ -519,26 +489,9 @@ async def rollover(cur: int):
                                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", cur, t["cat"], t["title"], t["descr"], t["mode"], t["act"], t["pts"],
                                  t["target"], "open", 1, t["id"], t["by_sid"], now_ms(), now_ms()))
     await register()
+    await refresh_board()
     if made:
-        await refresh_board(cur)
-        await announce_week(cur, len(made))
-
-
-async def announce_week(w: int, n: int):
-    try:
-        ch = await core.channel("tasks_copy")
-        if not ch:
-            return
-        link = board_link(await db.get_setting("wt_boards", {}), w)
-        e = discord.Embed(title="📋 НОВИЙ ТИЖДЕНЬ — НОВІ ЗАВДАННЯ", color=style.GOLD,
-                          description=f"На тиждень **{week_label(w)}** поставлено завдань: **{n}**. Перелік і прогрес — на дошці тижня.")
-        e.set_author(name=style.AUTHOR, icon_url=style.LOGO, url=config.SITE_URL)
-        v = _view()
-        if link:
-            v.add_item(discord.ui.Button(label="Дошка тижня", url=link, emoji="📋"))
-        await ch.send(embed=e, view=v, **docpost.mentions([], roles=docpost.key_roles("tasks_copy")))
-    except Exception:
-        log.exception("Завдання тижня: сповіщення про новий тиждень")
+        await ping(f"📋 Новий тиждень **{week_label(cur)}** — завдань: **{len(made)}**")
 
 
 async def loop():
@@ -561,7 +514,7 @@ async def loop():
                     _dirty.clear()
                     await asyncio.sleep(5)
                     await register()
-                    await refresh_board(cur)
+                    await refresh_board()
                     last = loop_t
         except Exception:
             log.exception("Завдання тижня: цикл")
