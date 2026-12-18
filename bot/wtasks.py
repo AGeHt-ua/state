@@ -363,13 +363,14 @@ async def board_embeds(w: int | None = None) -> list[discord.Embed]:
     live = [x for x in items if x["status"] != "cancel"]
     done = sum(1 for x in live if x["state"] == "done")
     pct = round(100 * done / len(live)) if live else 0
-    banner = discord.Embed(color=style.GREEN if live and done == len(live) else style.GOLD, url=site_url())
+    # без url: embed з однаковим url Discord склеює в один (так зник підсумок)
+    banner = discord.Embed(color=style.GREEN if live and done == len(live) else style.GOLD)
     banner.set_image(url=BANNER)
     out = [banner]
     budget = 5200 // 3  # на кожну категорію; решта — підсумок
     for k, (cname, ic, color) in CATS.items():
-        xs = [x for x in items if x["cat"] == k]
-        lx = [x for x in xs if x["status"] != "cancel"]
+        xs = [x for x in items if x["cat"] == k and x["status"] != "cancel"]  # скасовані на дошці не показуємо
+        lx = xs
         d = sum(1 for x in lx if x["state"] == "done")
         body, hidden = "", 0
         for x in xs:
@@ -433,13 +434,35 @@ async def refresh_board(w: int | None = None):
                 except discord.NotFound:
                     pass
             msg = await ch.send(embeds=embeds, view=_view(), allowed_mentions=discord.AllowedMentions.none())
+            await db.set_setting("wt_board", {"ch": str(ch.id), "msg": str(msg.id)})
             try:
                 await msg.pin(reason="Дошка завдань тижня")
             except discord.HTTPException:
                 pass
-            await db.set_setting("wt_board", {"ch": str(ch.id), "msg": str(msg.id)})
+            await _tidy(ch, msg.id)
         except Exception:
             log.exception("Завдання тижня: дошка")
+
+
+async def _tidy(ch, keep: int):
+    """Канал — лише дошка: прибираємо службові «… закріпив повідомлення» і старі дошки / пінги бота."""
+    try:
+        old = {int(v["msg"]) for v in (await db.get_setting("wt_boards", {}) or {}).values() if v.get("msg")}
+        me = core.bot.user.id if core.bot and core.bot.user else None
+        async for m in ch.history(limit=50):
+            if m.id == keep or not me or m.author.id != me:
+                continue
+            titles = " ".join(e.title or "" for e in m.embeds)
+            if (m.type == discord.MessageType.pins_add or m.id in old or "Нове завдання тижня" in (m.content or "")
+                    or any(t in titles for t in ("НОВЕ ЗАВДАННЯ ТИЖНЯ", "ЗАВДАННЯ ТИЖНЯ ВИКОНАНО", "НОВИЙ ТИЖДЕНЬ", "ЗАВДАННЯ ТИЖНЯ ·"))):
+                try:
+                    await m.delete()
+                except discord.HTTPException:
+                    pass
+        if old:
+            await db.set_setting("wt_boards", {})
+    except Exception:
+        log.exception("Завдання тижня: прибирання каналу")
 
 
 def board_link(b: dict | None) -> str | None:
@@ -498,6 +521,7 @@ async def loop():
     """Дошка оновлюється після звітів (не частіше ніж раз на ~5 с) і раз на 15 хв; щопонеділка — новий тиждень."""
     await asyncio.sleep(60)
     last = 0.0
+    tidied = False
     while True:
         try:
             await asyncio.wait_for(_dirty.wait(), timeout=60)
@@ -516,6 +540,12 @@ async def loop():
                     await register()
                     await refresh_board()
                     last = loop_t
+                    if not tidied:  # раз після запуску: службові «закріпив повідомлення» тощо
+                        tidied = True
+                        b = await db.get_setting("wt_board", {})
+                        ch = await core.channel("tasks_copy")
+                        if ch and b.get("msg"):
+                            await _tidy(ch, int(b["msg"]))
         except Exception:
             log.exception("Завдання тижня: цикл")
             await asyncio.sleep(30)
