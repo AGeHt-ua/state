@@ -95,7 +95,7 @@ function docView(s) {
     <div class="bn-gauge ${pct > 1 ? "over" : ""}"><div><span>Використано ліміту організації</span><b>${$$(s.total)} з ${$$(c.limit)}</b></div><i><b style="width:${Math.min(100, pct * 100)}%"></b></i></div>
     <table class="bn-t"><thead><tr><th>№</th><th>Співробітник</th><th>Звання</th><th>Бали</th><th>Розрахунок</th><th>До виплати</th><th>Примітка</th></tr></thead>
     ${groups.map(([k, rows]) => `<tbody><tr class="bn-dept"><td colspan="7">${esc(D[k].n)}<span>${$$(rows.reduce((a, x) => a + x.amount, 0))}</span></td></tr>
-      ${rows.map((x) => { n++; const own = x.sid === me; return `<tr class="${x.amount ? "" : "zero"}" data-sid="${x.sid}">
+      ${rows.map((x) => { n++; const own = x.sid === me && S.ME().me.rank < 15; return `<tr class="${x.amount ? "" : "zero"}" data-sid="${x.sid}">
         <td>${n}</td><td><b>${esc(x.name)}</b><div class="mono small">${x.sid}</div></td><td>${RSHORT[x.rank - 1] || ""}<div class="small">${TIERS[x.tier]}</div></td>
         <td class="num">${x.pts}</td><td class="num">${$$(x.auto)}</td>
         <td>${edit && !own ? `<input class="bn-in" type="number" min="0" step="100" data-k="amount" value="${x.amount}">` : `<b>${$$(x.amount)}</b>${edit && own ? '<div class="small">свій рядок не змінюється</div>' : ""}`}</td>
