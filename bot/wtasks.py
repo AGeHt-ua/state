@@ -10,6 +10,8 @@
 - власне завдання (mode «custom»): назва й бали за одиницю. Воно стає окремим пунктом звітів «wt<номер>»
   (у формі звіту теж), тож бали самі йдуть у тижневі бали, премії й підвищення. Такі звіти підтверджує лише
   керівництво, яке ставить завдання (core.can_approve_act).
+Звіти за пунктом, що в цьому тижні рахується в завдання (mode «act»), так само підтверджує лише керівництво
+(Голова, Заступник Голови, Куратор), а не керівники відділів.
 
 У Discord (канал «tasks_copy») — ОДНЕ повідомлення (банер + жива дошка), яке лише редагується після кожного звіту
 й на новий тиждень; пінг ролі про нове завдання зникає сам за кілька хвилин."""
@@ -40,6 +42,7 @@ _lock = asyncio.Lock()
 _board_lock = asyncio.Lock()
 _dirty = asyncio.Event()
 _meta: dict[str, dict] = {}  # key «wt12» → {id, week, status}: для перевірки звіту без запиту
+_act_weeks: dict[str, set[int]] = {}  # пункт звітів → тижні, де він рахується в завдання тижня (перевіряє лише керівництво)
 
 
 def key_of(t: dict) -> str:
@@ -64,6 +67,9 @@ def site_url(path: str = "tasks") -> str:
 async def register():
     """Власні завдання → пункти звітів у core.ACTS (викликається з core.load_custom_acts і після кожної зміни).
     Активні (тиждень іде, завдання не скасовано) — доступні в формі звіту; решта — лише назва для старих звітів."""
+    _act_weeks.clear()
+    for r in await db.all("SELECT act, week FROM wtasks WHERE mode='act' AND status NOT IN ('deleted','cancel')"):
+        _act_weeks.setdefault(r["act"], set()).add(r["week"])
     rows = await db.all("SELECT id, week, title, pts, status FROM wtasks WHERE mode='custom' AND status!='deleted'")
     used = {r["type"] for r in await db.all(f"SELECT DISTINCT type FROM acts WHERE type LIKE '{PREFIX}%'")}
     now = now_ms()
@@ -93,6 +99,13 @@ def check_report(k: str, when: int):
 
 def approver_ok(actor: dict) -> bool:
     return can_manage(actor)
+
+
+def counts_in_task(k, when) -> bool:
+    """Звіт за пунктом, що в цьому тижні рахується в завдання тижня (власне чи з наявних пунктів)."""
+    if is_task_type(k):
+        return True
+    return any(w <= (when or 0) < week_end(w) for w in _act_weeks.get(k, ()))
 
 
 # ---------------------------------------------------------------- читання
