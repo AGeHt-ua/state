@@ -405,7 +405,7 @@ S.actions.docimg = async (b) => {
   b.disabled = false; b.textContent = t;
 };
 // Поле «Тегнути в Discord»: відділ або роль (автор і той, кого стосується, тегаються завжди)
-S.loadTags = async () => S.cache.tags || (S.cache.tags = await S.call("/api/doc/tags").catch(() => ({ depts: [], roles: [] })));
+S.loadTags = async () => S.cache.tags || S.call("/api/doc/tags").then((t) => (S.cache.tags = t)).catch(() => null);  // невдачу не запам'ятовуємо
 S.tagSelect = (attr, value) => {
   const t = S.cache.tags || { depts: [], roles: [] };
   const opt = (x) => `<option value="${esc(x.id)}" ${x.id === value ? "selected" : ""}>${esc(x.n)}</option>`;

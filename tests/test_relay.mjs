@@ -28,4 +28,10 @@ assert.equal(await announce(`${url}|${ts}`, { token: "evil" }), 403, "ключ �
 assert.equal(await announce(`${url}|${ts}|good`, { token: "good" }), 200);
 await visit();
 assert.equal(seen.get("X-Sova-Relay"), "good");
+
+seen = null;
+const preflight = await worker.fetch(new Request("https://relay/api/me", { method: "OPTIONS" }), env);
+assert.equal(preflight.status, 204);
+assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /Authorization/, "* не охоплює Authorization");
+assert.equal(seen, null, "дозвіл CORS не їде до бота");
 console.log("relay tests passed");

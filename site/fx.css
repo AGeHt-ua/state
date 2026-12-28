@@ -62,16 +62,16 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;op
 @keyframes fade{0%,70%{opacity:1}100%{opacity:0}}
 
 /* ---------- кабінет ---------- */
-.side{position:relative;background:linear-gradient(180deg,var(--bg2),var(--bg))}
+.side{background:linear-gradient(180deg,var(--bg2),var(--bg))}
 .side::after{content:"";position:absolute;top:0;right:0;width:1px;height:100%;background:linear-gradient(transparent,var(--dept),transparent);opacity:.5}
 .brand img{filter:drop-shadow(0 0 10px rgba(201,160,90,.3))}
 .me{position:relative;overflow:hidden}
 .me::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(226,192,127,.08) 50%,transparent 70%);translate:-100% 0;animation:sheen 6s ease-in-out infinite 1s}
 @keyframes sheen{0%,70%{translate:-100% 0}100%{translate:100% 0}}
-nav.nav button{position:relative;transition:background .2s,color .2s,padding .2s}
-nav.nav button:not(.soon):hover{padding-left:16px}
-nav.nav button.on{box-shadow:inset 3px 0 0 var(--dept),inset 60px 0 40px -40px color-mix(in srgb,var(--dept) 18%,transparent)}
-nav.nav button.on .ico{filter:drop-shadow(0 0 6px var(--dept))}
+nav.nav :is(button,a){position:relative;transition:background .2s,color .2s,padding .2s}
+nav.nav :is(button,a):not(.soon):hover{padding-left:16px}
+nav.nav a.on{box-shadow:inset 3px 0 0 var(--dept),inset 60px 0 40px -40px color-mix(in srgb,var(--dept) 18%,transparent)}
+nav.nav a.on .ico{filter:drop-shadow(0 0 6px var(--dept))}
 
 .fx-class{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 14px;margin:-1px 0 0;
   background:repeating-linear-gradient(-45deg,rgba(201,160,90,.08) 0 10px,transparent 10px 20px);border-bottom:1px solid var(--line);

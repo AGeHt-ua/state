@@ -67,6 +67,7 @@ input.i:focus,select.i:focus,textarea.i:focus{border-color:var(--gold);outline:n
 /* shell */
 .shell{display:grid;grid-template-columns:264px minmax(0,1fr);min-height:100%}
 .side{background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:16px;padding:18px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+.side>*{flex:none}
 .brand{display:flex;gap:10px;align-items:center}
 .brand img{width:46px;height:46px}
 .brand b{display:block;font:20px/1 var(--display);letter-spacing:.12em;color:var(--gold2)}
@@ -79,9 +80,9 @@ input.i:focus,select.i:focus,textarea.i:focus{border-color:var(--gold);outline:n
 nav.nav{display:grid;gap:2px}
 nav.nav .sec{font:500 10.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);padding:12px 10px 6px}
 nav.nav .sec i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
-nav.nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-left:2px solid transparent;padding:8px 10px;cursor:pointer;color:var(--muted);border-radius:0 3px 3px 0}
-nav.nav button:hover{color:var(--fg);background:var(--panel)}
-nav.nav button.on{color:var(--fg);background:var(--panel);border-left-color:var(--nc,var(--gold))}
+nav.nav :is(button,a){display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-left:2px solid transparent;padding:8px 10px;cursor:pointer;color:var(--muted);text-decoration:none;border-radius:0 3px 3px 0}
+nav.nav :is(button,a):hover{color:var(--fg);background:var(--panel)}
+nav.nav a.on{color:var(--fg);background:var(--panel);border-left-color:var(--nc,var(--gold))}
 nav.nav .ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6}
 nav.nav .cnt{margin-left:auto;font:500 11px/1 var(--mono);background:var(--gold);color:var(--gold-ink);padding:3px 6px;border-radius:9px}
 .side-foot{margin-top:auto;display:grid;gap:6px}
@@ -219,12 +220,13 @@ pre.report{white-space:pre-wrap;font:12.5px/1.6 var(--mono);background:var(--bg2
 
 @media (max-width:1100px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:860px){
-  .shell{grid-template-columns:minmax(0,1fr)}
-  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));gap:12px}
+  .shell{display:block}
+  .side{top:-70px;z-index:7;height:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--line);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));gap:12px}
   .me,.side-foot,nav.nav .sec{display:none}
+  .top{position:static}
   nav.nav{display:flex;overflow-x:auto;gap:4px;padding-bottom:4px}
-  nav.nav button{width:auto;white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:3px 3px 0 0}
-  nav.nav button.on{border-bottom-color:var(--nc,var(--gold))}
+  nav.nav :is(button,a){width:auto;white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:3px 3px 0 0}
+  nav.nav a.on{border-bottom-color:var(--nc,var(--gold))}
   .grid2{grid-template-columns:minmax(0,1fr)}
   .top,.view{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
   dl.kv{grid-template-columns:minmax(0,1fr)} dl.kv dt{margin-top:6px}

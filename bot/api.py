@@ -71,7 +71,7 @@ async def cors_and_errors(request: web.Request, handler):
         resp.headers["Vary"] = "Origin"
         resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        resp.headers["Access-Control-Max-Age"] = "600"
+        resp.headers["Access-Control-Max-Age"] = "7200"
     return resp
 
 

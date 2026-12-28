@@ -37,6 +37,13 @@ export default {
       return json({ upstream: Boolean(await env.SOVA.get("upstream")) });
     }
 
+    // дозвіл CORS відповідаємо самі, без рейсу до бота; читати відповіді сторонні сайти все одно не зможуть — це вирішує бот
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Max-Age": "7200" } });
+    }
+
     const [upstream, token] = await Promise.all(["upstream", "token"].map((k) => env.SOVA.get(k, { cacheTtl: 30 })));
     if (!upstream) return json({ error: "Бот «Сова» зараз не на зв'язку. Спробуйте за хвилину." }, 503);
 

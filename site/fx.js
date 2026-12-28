@@ -60,14 +60,8 @@
     setTimeout(() => el.remove(), 1600);
   }
 
-  function decorateShell() {
-    const main = app.querySelector("main.main");
-    if (main && !main.querySelector(".fx-class")) {
-      main.insertAdjacentHTML("afterbegin", '<div class="fx-class"><span>ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</span><span class="r"><span class="live">ЗАХИЩЕНИЙ СЕАНС</span></span></div>');
-      main.querySelector(".top .right")?.insertAdjacentHTML("afterbegin", '<span class="fx-clock" id="fx-clock"></span>');
-      tick();
-    }
-  }
+  // міняємо сам текст, а не вузли: інакше кожна секунда годинника будить спостерігачів fx.js і search.js
+  const put = (el, t) => { if (el.firstChild) el.firstChild.data = t; else el.textContent = t; };
 
   function countUp(root) {
     if (calm) return;
@@ -78,7 +72,7 @@
       const t0 = performance.now(), dur = 700;
       (function step(t) {
         const k = Math.min(1, (t - t0) / dur);
-        v.textContent = Math.round(end * (1 - Math.pow(1 - k, 3)));
+        put(v, Math.round(end * (1 - Math.pow(1 - k, 3))));
         if (k < 1) requestAnimationFrame(step);
       })(t0);
     });
@@ -86,9 +80,9 @@
 
   function tick() {
     const c = document.getElementById("fx-clock");
-    if (c) c.textContent = kyiv({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (c) put(c, kyiv({ hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     const l = document.getElementById("fx-lt");
-    if (l) l.textContent = kyiv({ hour: "2-digit", minute: "2-digit" });
+    if (l) put(l, kyiv({ hour: "2-digit", minute: "2-digit" }));
   }
   setInterval(tick, 1000);
 
@@ -97,13 +91,15 @@
     if (login) { decorateLogin(); if (!booted) { booted = true; boot(); } }
     if (app.querySelector(".shell")) {
       if (wasLogin) granted();
-      decorateShell();
+      if (!document.getElementById("fx-clock")?.firstChild) tick();  // нова оболонка — годинник без секунди порожнечі
       const view = document.getElementById("view");
       const first = view && view.firstElementChild;
       if (first && !view.querySelector(".empty .spin") && !seen.has(first)) {
         seen.add(first);
-        view.classList.remove("fx-in"); void view.offsetWidth; view.classList.add("fx-in");
-        countUp(view);
+        if (!view.dataset.quiet) {  // той самий екран зі свіжими даними — без повторної анімації
+          view.classList.remove("fx-in"); void view.offsetWidth; view.classList.add("fx-in");
+          countUp(view);
+        }
       }
     }
     wasLogin = login;

@@ -28,7 +28,7 @@ const isTop = (p) => !!p && (Number(p.rank) >= 14 || TOP_RANKS.includes(p.rankNa
 const seal = (p, on = true) => {
   if (!on || !isTop(p)) return "";
   const k = [...String(p.name || p.sid || "")].reduce((a, c) => a + c.charCodeAt(0), 0);  // кут сталий для людини, але «живий»
-  return `<span class="seal" aria-label="Печатка СБУ"><img src="sbu-stamp.png" alt="" crossorigin="anonymous" style="--r:${-20 + k % 17}deg"></span>`;
+  return `<span class="seal" aria-label="Печатка СБУ"><img src="sbu-stamp.webp" alt="" crossorigin="anonymous" style="--r:${-20 + k % 17}deg"></span>`;
 };
 // дата з роком (службові документи, PDF і картинки в Discord), напр. «05.11.2026, 20:31»
 const fmtDT = (t) => t ? new Date(t).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -69,13 +69,15 @@ async function call(path, opts = {}) {
     throw fail("Сесія завершилась. Увійдіть знову — введений текст збережено.", 401);
   }
   if (!r.ok) throw fail((data && data.error) || `Помилка ${r.status}`, r.status);
-  if (method !== "GET") for (const k in CACHE) delete CACHE[k];  // щось змінилось — кешовані списки застаріли
+  if (method !== "GET") { for (const k in CACHE) delete CACHE[k]; PAGES.clear(); }  // щось змінилось — кешовані списки й екрани застаріли
   if (method !== "GET" && path !== "/api/files" && path !== "/api/login") dropDraft();  // збережено на сервері — чернетка вже не потрібна
   return data;
 }
 
 // короткий кеш GET-запитів для довідників (список співробітників тощо): форми не тягнуть його заново при кожній зміні поля
 const CACHE = {};
+// останній вигляд кожного екрана (адреса → HTML): повторний перехід показує його одразу, поки їдуть свіжі дані
+const PAGES = new Map();
 async function cached(path, ttl = 60_000) {
   const c = CACHE[path];
   if (c && Date.now() - c.t < ttl) return c.v;
@@ -173,6 +175,7 @@ function logout(silent) {
   if (TOKEN && !silent) call("/api/logout", { method: "POST" }).catch(() => {});
   TOKEN = null;
   ME = null;
+  PAGES.clear();
   store.set(null);
   // наступний користувач планшета не бачить, де був попередній: адреса, вкладки, відкриті документи й кеш — з нуля
   if (!silent) {
@@ -207,23 +210,23 @@ const IC = {
   admin: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
 };
 const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${IC[k] || IC.soon}</svg>`;
-const NAV = [
-  ["home", "Головна", () => true],
-  ["act", "Звіти", () => true],
-  ["rap", "Рапорти", () => true],
-  ["staff", "Особовий склад", () => true],
-  ["kb", "База даних", () => true],
-  ["bonus", "Премії", () => true],
-  ["disc", "Дисципліна", () => true],
-  ["tasks", "Завдання тижня", () => !!(ME.tasks && (ME.tasks.manage || ME.tasks.depts.length))],
-  ["dept", "Статистика відділів", () => !!(ME.control && ME.control.length)],
-  ["cases", "Кейс-файли", () => !!(ME.cases && ME.cases.view)],
-  ["hr", "Кадри", () => !!(ME.hr && (ME.hr.vvb || ME.hr.vkpp))],
-  ["audit", "Кадровий аудит", (u) => ME.auditView !== undefined ? !!ME.auditView : (u.rank >= 12 || !!(ME.hr && ME.hr.vkpp))],
-  ["pet", "Клопотання", () => !!(ME.pet && ME.pet.prepare)],
-  ["fin", "Клопотання Мінфіну", () => !!(ME.fin && ME.fin.view)],
-  ["game", "Тренажери", () => true],
-  ["admin", "Адмін-панель", () => !!ME.admin],
+const NAV = [  // [розділ, назва, кому видно, група меню]
+  ["home", "Головна", () => true, "Служба"],
+  ["act", "Звіти", () => true, "Служба"],
+  ["rap", "Рапорти", () => true, "Служба"],
+  ["tasks", "Завдання тижня", () => !!(ME.tasks && (ME.tasks.manage || ME.tasks.depts.length)), "Служба"],
+  ["cases", "Кейс-файли", () => !!(ME.cases && ME.cases.view), "Служба"],
+  ["pet", "Клопотання", () => !!(ME.pet && ME.pet.prepare), "Служба"],
+  ["fin", "Клопотання Мінфіну", () => !!(ME.fin && ME.fin.view), "Служба"],
+  ["staff", "Особовий склад", () => true, "Склад"],
+  ["bonus", "Премії", () => true, "Склад"],
+  ["disc", "Дисципліна", () => true, "Склад"],
+  ["kb", "База даних", () => true, "Навчання й довідка"],
+  ["game", "Тренажери", () => true, "Навчання й довідка"],
+  ["dept", "Статистика відділів", () => !!(ME.control && ME.control.length), "Керування"],
+  ["hr", "Кадри", () => !!(ME.hr && (ME.hr.vvb || ME.hr.vkpp)), "Керування"],
+  ["audit", "Кадровий аудит", (u) => ME.auditView !== undefined ? !!ME.auditView : (u.rank >= 12 || !!(ME.hr && ME.hr.vkpp)), "Керування"],
+  ["admin", "Адмін-панель", () => !!ME.admin, "Керування"],
 ];
 const SOON = [];
 // Генеральний прокурор (не співробітник СБУ) бачить лише кейс-файли
@@ -231,6 +234,7 @@ const SOON = [];
 // «Клопотання» об'єднує все: Мінфін — вкладкою всередині (окремий пункт меню лише якщо розділ клопотань вимкнено)
 const petShown = () => navOk(NAV.find((n) => n[0] === "pet"));
 const navOk = (n) => n[2](ME.me) && (ME.me.dept !== "prosecutor" || n[0] === "cases") && (n[0] === "admin" || (ME.modules || {})[n[0]] !== false);
+const navShown = () => NAV.filter((n) => navOk(n) && !(n[0] === "fin" && petShown()));
 const BANNER_TONE = { info: "📢", warn: "⚠", bad: "⛔", ok: "✅" };
 const TITLES = { home: "Службовий кабінет", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
 
@@ -244,18 +248,20 @@ function viewShell(inner) {
     <div class="brand"><img src="sbu-logo.webp" alt="" width="46" height="46"><div><b>СОВА</b><span>ЄІС Служби безпеки штату NG</span></div></div>
     <div class="me"><span class="dp">${esc(ME.me.deptName)}</span><span class="nm">${esc(ME.me.name)}</span><span class="rk">${esc(ME.me.rankName)}</span>
       <div class="meta"><span>${esc(dp.s || "")}</span><span>№${ME.me.sid}</span></div></div>
-    <nav class="nav">
-      ${NAV.filter((n) => navOk(n) && !(n[0] === "fin" && petShown())).map(([k, l]) => `<button data-a="nav" data-v="${k}" class="${UI.view === k || (k === "pet" && UI.view === "fin") ? "on" : ""}">${ico(k)}<span>${l}</span>${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ""}</button>`).join("")}
+    <nav class="nav" aria-label="Розділи">
+      ${navShown().map(([k, l, , g], i, all) => { const on = UI.view === k || (k === "pet" && UI.view === "fin" && petShown());
+        return `${!i || all[i - 1][3] !== g ? `<div class="sec">${g}</div>` : ""}<a href="#/${k}" data-a="nav" data-v="${k}"${on ? ' class="on" aria-current="page"' : ""}>${ico(k)}<span>${l}</span>${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ""}</a>`; }).join("")}
       ${SOON.length && ME.me.dept !== "prosecutor" ? '<div class="sec">У розробці</div>' : ""}
       ${ME.me.dept === "prosecutor" ? "" : SOON.map((l) => `<button class="soon" disabled>${ico("soon")}<span>${l}</span></button>`).join("")}
     </nav>
     <div class="side-foot"><button data-a="logout">Вийти із системи</button></div>
   </aside>
   <main class="main" style="--vc:${c}">
+    <div class="fx-class"><span>ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</span><span class="r"><span class="live">ЗАХИЩЕНИЙ СЕАНС</span></span></div>
     <header class="top"><div><div class="crumbs">СБУ / ${esc(META.depts[ME.me.dept].s)} / ${esc(TITLES[UI.view])}</div><h2>${esc(TITLES[UI.view])}</h2></div>
-      <div class="right"><a class="tt-link" href="https://www.tiktok.com/@ng_sbu" target="_blank" rel="noopener" title="Офіційна медіасторінка СБУ в TikTok">
+      <div class="right"><span class="fx-clock" id="fx-clock"></span><a class="tt-link" href="https://www.tiktok.com/@ng_sbu" target="_blank" rel="noopener" title="Офіційна медіасторінка СБУ в TikTok">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 3c.4 2.2 1.8 3.7 4 3.9v3.2c-1.5.1-2.8-.3-4-1.1v6.1c0 3.4-2.6 5.9-5.9 5.9S4.8 18.5 4.8 15.1c0-3.3 2.6-5.9 5.9-5.9.3 0 .7 0 1 .1v3.3a2.7 2.7 0 0 0-1-.2 2.7 2.7 0 1 0 2.7 2.7V3h3.2z"/></svg>
-          <span>Медіа СБУ</span></a><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" placeholder="№ документа: ЗВТ-0042" autocomplete="off" aria-label="Перейти до документа за номером"></form>
+          <span>Медіа СБУ</span></a><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${navShown().map((n) => `<option value="${n[1]}">`).join("")}</datalist></form>
         <span class="dbadge">${esc(META.depts[ME.me.dept].s)}</span><button class="btn sm" data-a="logout">Вийти</button></div></header>
     ${ME.curator ? '<div class="note cur-note">👁 Наглядовий режим куратора: перегляд усіх розділів СБУ. Зміни — лише в адмін-панелі та схвалення відомостей премій. На сайті вас не видно.</div>' : ""}
     ${ME.banner ? `<div class="site-banner t-${esc(ME.banner.tone)}"><b>${BANNER_TONE[ME.banner.tone] || "📢"}</b><span>${esc(ME.banner.text)}</span></div>` : ""}
@@ -1089,17 +1095,20 @@ function syncUrl() {
     else history.pushState({ y: 0 }, "", p);
   }
   lastPath = p; fromHistory = false;
+  document.title = `${TITLES[UI.view]} · СОВА`;
   const open = document.getElementById("viewer");
   if (UI.file && !(open && !open.hidden && open.dataset.id === UI.file)) openViewer(UI.file);
   else if (!UI.file) closeViewer();
 }
 // позиція прокрутки кожного запису історії — щоб «Назад» повертав на те саме місце
+history.scrollRestoration = "manual";  // інакше браузер після «Назад» перебиває її своєю
 let scrollT = 0;
 addEventListener("scroll", () => {
   clearTimeout(scrollT);
-  scrollT = setTimeout(() => { try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {} }, 250);
+  // поки вантажиться новий екран, адреса ще стара, а прокрутка вже скинута — не записуємо її старому екрану
+  scrollT = setTimeout(() => { if (routePath() !== location.hash) return; try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {} }, 250);
 }, { passive: true });
-addEventListener("popstate", async (e) => {
+addEventListener("popstate", () => {
   if (!TOKEN || !ME) return;
   const was = parseRoute(lastPath), now = parseRoute(location.hash);
   const sameScreen = was.view === now.view && was.parts.join("/") === now.parts.join("/");
@@ -1111,8 +1120,7 @@ addEventListener("popstate", async (e) => {
   DIRTY = false;
   applyRoute(location.hash);
   fromHistory = true;
-  await render();
-  scrollTo(0, (e.state && e.state.y) || 0);
+  render();  // прокрутку з історії відновлює сам render()
 });
 // незбережені зміни: введення у формах на сторінці; попередження при виході зі сторінки чи закритті вкладки
 document.addEventListener("input", (e) => {
@@ -1190,9 +1198,8 @@ addEventListener("keydown", (e) => { if (e.key === "Escape" && UI.file) closeFil
 /* ---------------- рендер ---------------- */
 async function boot() {
   try {
-    [META, ME] = await Promise.all([META || call("/api/meta"), call("/api/me")]);
+    [META, ME] = await Promise.all([META || call("/api/meta"), call("/api/me"), window.SOVA.loadTags && window.SOVA.loadTags()]);
     meAt = Date.now();
-    if (window.SOVA.loadTags) await window.SOVA.loadTags();
   } catch (e) {
     if (!TOKEN) return render();
     // Бот перезапускається або тунель ще не піднявся: вхід збережено — чекаємо й пробуємо знову, а не показуємо екран входу
@@ -1206,26 +1213,33 @@ async function boot() {
   applyRoute(location.hash);
   fromHistory = true;  // перший екран — замінити запис, а не додавати
   await render();
-  const y = history.state && history.state.y;
-  if (y) scrollTo(0, y);
 }
 
 async function render(err) {
   if (!TOKEN || !ME) {
+    document.title = "Кабінет СБУ «Сова»";
     $("#app").innerHTML = viewLogin(err);
     checkBot();
     return;
   }
   if (!NAV.find((n) => n[0] === UI.view && navOk(n))) UI.view = (NAV.find(navOk) || ["home"])[0];
-  if (Date.now() - meAt > ME_FRESH) await refreshMe();
-  if (!TOKEN || !ME) return render();
+  const meP = Date.now() - meAt > ME_FRESH ? refreshMe() : null;  // не чекаємо: екран перемикається одразу
   const gen = ++RENDER_GEN;
   // та сама сторінка (дія над документом, фільтр) — показуємо попередній вміст і повертаємо прокрутку, а не «Завантаження…» зверху
   const same = !!$("#view") && LAST_PATH === routePath();
-  const y = same ? scrollY : 0, prev = same ? $("#view").innerHTML : null;
+  const back = fromHistory ? (history.state && history.state.y) || 0 : null;  // «Назад» — на те саме місце
+  const y = scrollY, prev = same ? $("#view").innerHTML : null;
+  const path = routePath(), saved = same || UI.view === "game" ? undefined : PAGES.get(path);  // тренажери самі запускають код на своїй сторінці
+  const nav = $("nav.nav"), side = $(".side"), navAt = nav && [side.scrollTop, nav.scrollLeft], navFocus = nav && nav.contains(document.activeElement);
   try {
-    $("#app").innerHTML = viewShell(same ? prev : loading);
-    if (same) scrollTo(0, y);
+    $("#app").innerHTML = viewShell(same ? prev : saved ?? loading);
+    if (same) { $("#view").dataset.quiet = "1"; scrollTo(0, y); }
+    else if (saved !== undefined) {
+      $("#view").setAttribute("aria-busy", "true");
+      $("#view").querySelectorAll("form").forEach((f) => { f.inert = true; });  // введене в стару форму зникло б разом із нею
+      if (back !== null) scrollTo(0, back);
+    }
+    keepNav(navAt, navFocus);
   } catch (e) {
     $("#app").innerHTML = `<div class="login"><div class="login-card"><p class="note bad">${esc(e.message)}</p><button class="btn" data-a="logout">Вийти</button></div></div>`;
     return;
@@ -1234,13 +1248,35 @@ async function render(err) {
   try {
     const html = await VIEWS[view]();
     if (gen !== RENDER_GEN) return;  // поки чекали відповіді, відкрито інший екран
-    if (UI.view === view && $("#view")) { $("#view").innerHTML = html; if (same) scrollTo(0, y); }
+    if (UI.view === view && $("#view")) {
+      const now = scrollY;  // поки їхали дані, людина могла прогорнути сторінку
+      if (saved !== undefined) $("#view").dataset.quiet = "1";
+      $("#view").innerHTML = html;
+      if (same || saved !== undefined) scrollTo(0, now); else if (back !== null) scrollTo(0, back);
+      // екрани з формами не запам'ятовуємо (чернетка, таймер іспиту); на головній форма другорядна — там вона лише вимкнена до оновлення
+      if (view === "home" || !html.includes("<form")) PAGES.set(routePath(), html); else PAGES.delete(routePath());
+    }
   } catch (e) {
     if (gen !== RENDER_GEN) return;
     if ($("#view")) $("#view").innerHTML = `<p class="note bad">${esc(e.message)}</p>`;
   }
+  if (!TOKEN || !ME) return;  // сесія завершилась, поки чекали: уже показано вхід
+  $("#view")?.removeAttribute("aria-busy");
   DIRTY = false;
   if (UI.view === view) { syncUrl(); restoreDraft(); LAST_PATH = routePath(); a11y(); }
+  // бали, права чи лічильники в меню змінились — тихо перемалювати, якщо людина ще на цьому екрані й нічого не вводить
+  if (meP) meP.then((changed) => { if (changed && TOKEN && ME && gen === RENDER_GEN && !DIRTY) render(); });
+}
+// меню перемальовується разом зі сторінкою: лишаємо його прокрутку й фокус, а на телефоні показуємо активний пункт
+function keepNav(at, focus) {
+  const nav = $("nav.nav"), on = nav.querySelector(".on");
+  if (at) { $(".side").scrollTop = at[0]; nav.scrollLeft = at[1]; }
+  if (!on) return;
+  const n = nav.getBoundingClientRect(), o = on.getBoundingClientRect();
+  const side = $(".side"), below = o.bottom - side.getBoundingClientRect().bottom;
+  if (below > 0 && side.scrollHeight > side.clientHeight) side.scrollTop += below + 12;
+  if (o.left < n.left || o.right > n.right) nav.scrollLeft += o.left - n.left - (n.width - o.width) / 2;
+  if (focus) on.focus({ preventScroll: true });
 }
 let RENDER_GEN = 0, LAST_PATH = "";
 // клавіатура й екранні читачі: клікабельні картки фокусуються, кнопки-іконки мають підпис
@@ -1261,8 +1297,10 @@ document.addEventListener("keydown", (e) => {
 
 let meAt = 0;  // коли востаннє оновлювали дані співробітника (бали, баланс для підвищення, лічильники в меню)
 const ME_FRESH = 30_000;
-async function refreshMe() {
+async function refreshMe() {  // true — щось змінилось
+  const was = JSON.stringify(ME);
   try { ME = await call("/api/me"); meAt = Date.now(); } catch (e) {}
+  return JSON.stringify(ME) !== was;
 }
 // Повернення у вкладку чи застосунок: свіжі бали (напр., поки людини не було, начальник підтвердив звіт).
 // Форму, яку людина заповнює, не чіпаємо; прокрутка лишається на місці.
@@ -1281,11 +1319,9 @@ async function checkUpdate() {
 }
 setInterval(checkUpdate, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
-document.addEventListener("visibilitychange", async () => {
+document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !TOKEN || !ME || DIRTY || Date.now() - meAt < ME_FRESH) return;
-  const y = scrollY;
-  await render();
-  scrollTo(0, y);
+  render();
 });
 
 // номер документа → його адреса на сайті
@@ -1421,8 +1457,9 @@ const F = {
     } catch (e) { toast(e.message, 1); btn.disabled = false; btn.textContent = "📢 Опублікувати"; }
   },
   docgo: () => {
-    const inp = $("#docgo-q"), path = docPath(inp.value);
-    if (!path) return toast("Вкажіть номер документа, напр. ЗВТ-0042, РАП-13, КФ-7, ПЗ-12, НС-5", 1);
+    const inp = $("#docgo-q"), q = inp.value.trim().toLowerCase(), sec = q && navShown().find((n) => n[1].toLowerCase().startsWith(q));
+    const path = docPath(inp.value) || (sec && sec[0]);
+    if (!path) return toast("Вкажіть розділ або номер документа, напр. Премії, ЗВТ-0042, РАП-13, КФ-7", 1);
     inp.value = "";
     if (DIRTY && !confirm("Є незбережені зміни у формі. Вийти без збереження?")) return;
     DIRTY = false;
@@ -1478,7 +1515,11 @@ document.addEventListener("input", (e) => {
   const p = document.getElementById("cs-prev");
   if (p) p.textContent = e.target.value.replace(/\s+/g, "").toUpperCase().slice(0, 16) || "ПОЗИВНИЙ";
 });
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const ln = e.target.closest("a[href], select, input, textarea"); if (ln && ln !== b && b.contains(ln)) return; const f = A[b.dataset.a]; if (f) { e.preventDefault(); if (leaveOk(b)) f(b); } });
+addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyK" || !$("#docgo-q")) return;
+  e.preventDefault(); $("#docgo-q").focus(); $("#docgo-q").select();
+});
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; if (b.matches("a[href]") && (e.ctrlKey || e.metaKey || e.shiftKey)) return; const ln = e.target.closest("a[href], select, input, textarea"); if (ln && ln !== b && b.contains(ln)) return; const f = A[b.dataset.a]; if (f) { e.preventDefault(); if (leaveOk(b)) f(b); } });
 document.addEventListener("submit", (e) => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const h = F[f.dataset.f]; if (h) h(f, e); });
 document.addEventListener("input", (e) => {
   if (e.target.closest("form[data-f=rap]") && $("#rap-prev")) $("#rap-prev").innerHTML = rapPreview();
