@@ -685,19 +685,20 @@ def out(o: dict, people: dict) -> dict:
             "violationText": v[1], "kindName": KINDS[o["kind"]][0], "active": active(o), "target": people.get(o["sid"]), "issuer": people.get(o["issued_by"])}
 
 
+def in_journal(u: dict, o: dict) -> bool:
+    """Чи бачить людина це стягнення в журналі: уся СБУ, лише свій відділ або нічого."""
+    if u["rank"] >= ov.P("disc_journal_all") or is_vvb(u):
+        return True
+    return u["rank"] >= ov.P("disc_journal") and o["dept"] in depts_of(u)
+
+
 async def listing(u: dict) -> dict:
     rows = await db.all("SELECT * FROM discipline WHERE status!='deleted' ORDER BY issued DESC LIMIT 400")
     for o in rows:
         o["history"] = json.loads(o["history"] or "[]")
         o["appeal"] = json.loads(o["appeal"] or "null")
     mine = [o for o in rows if o["sid"] == u["sid"]]
-    if u["rank"] >= ov.P("disc_journal_all") or is_vvb(u):
-        journal_rows = rows
-    elif u["rank"] >= ov.P("disc_journal"):
-        ds = depts_of(u)
-        journal_rows = [o for o in rows if o["dept"] in ds]
-    else:
-        journal_rows = []
+    journal_rows = [o for o in rows if in_journal(u, o)]
     insp = [i for i in await db.all("SELECT * FROM inspections WHERE status!='deleted' ORDER BY updated DESC LIMIT 300")
             if insp_can_view(u, i)][:100] if (is_vvb(u) or u["rank"] >= 14 or can_resolve(u)) else []
     for i in insp:

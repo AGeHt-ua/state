@@ -37,3 +37,8 @@
 | `/сова відновити` | Голова | Відновлення бази з файлу бекапу |
 
 Попередній вміст репозиторію (портал «State») збережено в гілці `state-archive`.
+
+## Тести
+
+`python -m unittest discover -s tests` (бібліотеки — з `requirements.txt`) і `node tests/test_relay.mjs`. Discord не потрібен:
+база створюється в тимчасовій папці.

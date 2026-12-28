@@ -7,4 +7,5 @@ __pycache__/
 .apollo/
 old_transit/
 node_modules/
+.wrangler/
 .claude/

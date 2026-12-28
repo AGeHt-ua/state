@@ -42,6 +42,8 @@ export default {
     // справжня адреса відвідувача: при пересиланні Cloudflare підміняє CF-Connecting-IP адресою самого ретранслятора
     const headers = new Headers(request.headers);
     headers.set("X-Sova-Client-IP", request.headers.get("CF-Connecting-IP") || "");
+    headers.delete("X-Sova-Relay");
+    if (env.RELAY_TOKEN) headers.set("X-Sova-Relay", env.RELAY_TOKEN);  // за ним бот вірить адресі вище
     const init = { method: request.method, headers, redirect: "manual" };
     if (!["GET", "HEAD"].includes(request.method)) {
       init.body = request.body;

@@ -88,10 +88,26 @@ async def restore(data: bytes, filename: str) -> str:
         p = config.DB_PATH.with_name(config.DB_PATH.name + suffix)
         if p.exists():
             p.unlink()
+    previous = config.DATA_DIR / "restore.previous"
+    os.replace(config.DB_PATH, previous)
     os.replace(tmp, config.DB_PATH)
-    await db.open()
-    db.maintenance = False
+    try:
+        try:
+            await _open_db()
+        except Exception:
+            log.exception("База з %s не відкрилась — повертаю попередню", filename)
+            await db.close()
+            os.replace(previous, config.DB_PATH)
+            await _open_db()
+            raise core.Fail("База з цього файлу не відкривається. Повернуто попередню базу.")
+    finally:
+        db.maintenance = False
+    previous.unlink(missing_ok=True)
+    return name
+
+
+async def _open_db():
     import overrides as ov
+    await db.open()
     await ov.load(db)  # доступи, канали й налаштування адмін-панелі — з відновленої бази, інакше старі перезапишуть її
     await core.load_custom_acts()  # пункти звітів з адмін-панелі зберігаються в базі — перечитати з відновленої
-    return name

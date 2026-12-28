@@ -1,5 +1,6 @@
 """HTTP API для сайту (GitHub Pages). Сайт не має своєї бази — усе тут."""
 import asyncio
+import hmac
 import json
 import re
 import logging
@@ -75,7 +76,15 @@ async def cors_and_errors(request: web.Request, handler):
 
 def token_of(request: web.Request) -> str | None:
     h = request.headers.get("Authorization", "")
-    return h[7:] if h.startswith("Bearer ") else request.query.get("t")
+    return h[7:] if h.startswith("Bearer ") else None
+
+
+def client_ip(request: web.Request) -> str:
+    """Справжня адреса відвідувача — від ретранслятора ("" — невідома). З RELAY_TOKEN заголовку віримо лише
+    разом із ключем ретранслятора: інакше той, хто звертається до бота напряму, вписав би будь-яку адресу."""
+    if config.RELAY_TOKEN and not hmac.compare_digest(request.headers.get("X-Sova-Relay", "").encode(), config.RELAY_TOKEN.encode()):
+        return ""
+    return request.headers.get("X-Sova-Client-IP", "").strip()
 
 
 async def auth(request: web.Request) -> dict:
@@ -122,10 +131,10 @@ async def people_map(sids) -> dict:
     return {r["sid"]: public_user(r) for r in rows}
 
 
-def limit_login(key: str, cap: int = 10):
+def limit_login(key: str):
     now = time.time()
     hits = [t for t in _attempts.get(key, []) if now - t < 600]
-    if len(hits) >= cap:
+    if len(hits) >= 10:
         raise Fail("Забагато спроб входу. Зачекайте 10 хвилин.", 429)
     hits.append(now)
     _attempts[key] = hits
@@ -169,11 +178,11 @@ async def login(request):
     b = await body(request)
     sid = str(b.get("sid", "")).strip()
     # за тунелем request.remote завжди 127.0.0.1: справжня адреса — від ретранслятора, інакше чужі 10 спроб блокували б вхід власнику номера
-    ip = request.headers.get("X-Sova-Client-IP", "").strip() or request.remote
-    limit_login(f"{ip}:{sid}")
-    limit_login(f"sid:{sid}", 40)  # загальний запобіжник від підбору пароля з багатьох адрес
+    # Спільного ліміту на номер немає навмисно: ним будь-хто блокував би вхід власнику, а випадковий код
+    # (10 символів, core.new_password) підібрати з багатьох адрес нереально
+    limit_login(f"{client_ip(request) or request.remote}:{sid}")
     u = await db.one("SELECT * FROM users WHERE sid=?", int(sid)) if sid.isdigit() else None
-    if not u or not core.check_password(str(b.get("password", "")), u["pw_hash"]):
+    if not u or not await asyncio.to_thread(core.check_password, str(b.get("password", "")), u["pw_hash"]):  # не блокує API
         raise Fail("Невірний номер жетона або код доступу.", 401)
     a = await core.access(u, fresh=True)
     if not a["ok"]:
@@ -1521,7 +1530,7 @@ _cand_hits: dict[str, list[float]] = {}
 async def public_candidate(request):
     # Запити йдуть через ретранслятор Cloudflare: без X-Sova-Client-IP (передає relay/worker.js) у CF-Connecting-IP — адреса
     # самого ретранслятора, однакова для всіх. Тому основне обмеження — за Discord кандидата, а за адресою — лише якщо вона справжня.
-    real_ip = request.headers.get("X-Sova-Client-IP", "").strip()
+    real_ip = client_ip(request)
     now = time.time()
     limits = [("*", 60, "Забагато анкет за останню годину. Спробуйте пізніше.")]
     if real_ip:
@@ -1723,11 +1732,48 @@ async def files_upload(request):
     return web.json_response({"id": fid, "url": f"/api/files/{fid}"}, status=201)
 
 
+# Де може бути прикріплений файл і хто бачить такий документ. {таблиця: (колонки, перевірка)}
+FILE_DOCS = {
+    # звіт видно і в завданнях тижня: нові — усій СБУ, архівні — своєму відділу
+    "acts": (("files",), lambda u, r: core.can_view_act(u, r) or u["dept"] != "prosecutor"
+             and (wtasks.counts_in_task(r["type"], r["t"]) or r["dept"] in tasks.visible_depts(u))),
+    "raps": (("data",), can_view_rap),
+    "cases": (("data",), cases.can_view),
+    "protocols": (("data",), lambda u, r: protocols.can_view(u, {**r, "data": json.loads(r["data"] or "{}")})),
+    "discipline": (("files",), lambda u, r: r["sid"] == u["sid"] or discipline.in_journal(u, r)),
+    "inspections": (("files", "data"), discipline.insp_can_view),
+    "fin_docs": (("data",), lambda u, r: finance.can_view(u)),
+    "tasks": (("proof",), lambda u, r: r["dept"] in tasks.visible_depts(u)),
+    "candidates": (("photo", "extra"), lambda u, r: any(hr_rights(u).values())),
+    "cars": (("data",), cars.can_view),
+    "news": (("img",), lambda u, r: True),
+    "kb_items": (("files",), lambda u, r: True),
+}
+
+
+async def check_file(u: dict, fid: str):
+    """Файл відкриває той, хто його завантажив або бачить хоч один документ, до якого його прикріплено.
+    shortcut: перегляд таблиць без індексу й файл без документа відкритий усім; окрема таблиця «файл → документ», якщо база виросте."""
+    f = await db.one("SELECT uploader FROM files WHERE id=?", fid)
+    if not f:
+        raise Fail("Файл не знайдено.", 404)
+    if f["uploader"] == u["sid"]:
+        return
+    attached = False
+    for table, (cols, can_view) in FILE_DOCS.items():
+        for r in await db.all(f"SELECT * FROM {table} WHERE {' OR '.join(f'instr({c}, ?)' for c in cols)}", *[fid] * len(cols)):
+            if can_view(u, r):
+                return
+            attached = True
+    if attached:
+        raise Fail("Немає доступу до документа, якому належить цей файл.", 403)
+
+
 @routes.get("/api/files/{id}/url")
 async def files_url(request):
     """Свіже посилання Discord на файл (сайт відкриває його без передачі токена в адресі)."""
-    await auth(request)
     fid = request.match_info["id"]
+    await check_file(await auth(request), fid)
     out = {"url": await core.file_url(fid)}
     link = await file_link(fid)
     if link:
@@ -1737,20 +1783,23 @@ async def files_url(request):
 
 @routes.get("/api/files/{id}")
 async def files_get(request):
-    await auth(request)
+    await check_file(await auth(request), request.match_info["id"])
     raise web.HTTPFound(await core.file_url(request.match_info["id"]))
 
 
 @routes.get("/f/{id}/{sig}")
 async def files_public(request):
-    """Постійне публічне посилання на доказ (з тижневого Excel): без входу, але лише з підписом, який видав бот."""
+    """Публічне посилання на доказ (з тижневого Excel): без входу, але лише з підписом, який видав бот, і обмежений час."""
     import weekly_xlsx
     fid = request.match_info["id"]
     page = lambda msg, st: web.Response(text=f"<!doctype html><meta charset=utf-8><title>ЄІС «Сова»</title>"
                                               f"<body style='font:16px sans-serif;background:#0a0d13;color:#e7e2d7;padding:40px'>"
                                               f"<h2 style='color:#e2c07f'>🦉 ЄІС «Сова»</h2><p>{msg}</p>", content_type="text/html", status=st)
-    if not await weekly_xlsx.check(fid, request.match_info["sig"]) or not await db.one("SELECT 1 FROM files WHERE id=?", fid):
+    f = await db.one("SELECT t FROM files WHERE id=?", fid)
+    if not await weekly_xlsx.check(fid, request.match_info["sig"]) or not f:
         return page("Файл не знайдено або посилання пошкоджене.", 404)
+    if (f["t"] or 0) < now_ms() - weekly_xlsx.PUBLIC_DAYS * core.DAY:
+        return page(f"Термін дії посилання минув: докази відкриті {weekly_xlsx.PUBLIC_DAYS} днів після завантаження.", 410)
     try:
         url = await core.file_url(fid)
     except Exception as ex:

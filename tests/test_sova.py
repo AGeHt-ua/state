@@ -1,0 +1,298 @@
+"""Тести бота «Сови» без Discord: справжня база SQLite у тимчасовій папці й справжній HTTP API.
+
+Запуск з кореня репозиторію: python -m unittest discover -s tests"""
+import asyncio
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+_TMP = tempfile.TemporaryDirectory(prefix="sova-tests-", ignore_cleanup_errors=True)
+os.environ["DATA_DIR"] = _TMP.name   # до імпорту config: справжня база не зачіпається
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bot"))
+
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+
+import api  # noqa: E402
+import backup  # noqa: E402
+import bonus  # noqa: E402
+import config  # noqa: E402
+import core  # noqa: E402
+import discipline  # noqa: E402
+import weekly_xlsx  # noqa: E402
+import wtasks  # noqa: E402
+from db import db, now_ms  # noqa: E402
+
+PASSWORD = "kod-dostupu"
+
+
+def quick_hash(pw: str) -> str:
+    """Той самий формат, що в core.hash_password, але з 1 ітерацією — тести не чекають PBKDF2."""
+    return f"pbkdf2$1${'00' * 16}${hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes(16), 1).hex()}"
+
+
+class SovaCase(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        for f in config.DATA_DIR.glob("*.*"):
+            if f.is_file():
+                f.unlink()
+        await db.open()
+        await db.conn.execute("PRAGMA synchronous=OFF")   # тимчасова база: не чекаємо диск
+        api._attempts.clear()
+        core._url_cache.clear()
+        core._roles_cache.clear()
+        patch = mock.patch.object(core, "access", mock.AsyncMock(return_value={"ok": True}))   # ролі Discord
+        patch.start()
+        self.addCleanup(patch.stop)
+        app = web.Application(middlewares=[api.cors_and_errors])
+        app.add_routes(api.routes)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        await db.close()
+
+    async def user(self, sid, rank=3, dept="orv"):
+        await db.run("INSERT INTO users(sid,name,discord_id,pw_hash,rank,dept,since,created) VALUES(?,?,?,?,?,?,?,?)",
+                     sid, f"Агент {sid}", str(sid), quick_hash(PASSWORD), rank, dept, now_ms(), now_ms())
+        return await core.user(sid)
+
+    async def headers(self, sid):
+        return {"Authorization": "Bearer " + await core.new_session(sid)}
+
+    async def act(self, sid, dept="orv", kind="patrol", qty=1, status="ok", files=()):
+        return await db.run("INSERT INTO acts(by_sid,dept,type,qty,t,status,files) VALUES(?,?,?,?,?,?,?)",
+                            sid, dept, kind, qty, core.week_start(0) + 1000, status, json.dumps(list(files)))
+
+    async def login(self, sid, password, **headers):
+        r = await self.client.post("/api/login", json={"sid": str(sid), "password": password}, headers=headers)
+        return r.status
+
+
+class LoginTests(SovaCase):
+    async def test_password_hash_round_trip(self):
+        stored = core.hash_password("abc")
+        self.assertTrue(core.check_password("abc", stored))
+        self.assertFalse(core.check_password("abd", stored))
+        self.assertFalse(core.check_password("abc", None))
+
+    async def test_session_works_until_logout(self):
+        await self.user(7)
+        h = await self.headers(7)
+        self.assertEqual((await self.client.get("/api/me/stats", headers=h)).status, 200)
+        await self.client.post("/api/logout", headers=h)
+        self.assertEqual((await self.client.get("/api/me/stats", headers=h)).status, 401)
+
+    async def test_strangers_cannot_lock_the_owner_out(self):
+        await self.user(7)
+        for n in range(45):
+            await self.login(7, "wrong", **{"X-Sova-Client-IP": f"10.0.0.{n}"})
+        self.assertEqual(await self.login(7, PASSWORD, **{"X-Sova-Client-IP": "192.0.2.1"}), 200)
+
+    async def test_one_address_gets_ten_attempts(self):
+        await self.user(7)
+        codes = [await self.login(7, "wrong", **{"X-Sova-Client-IP": "10.0.0.1"}) for _ in range(11)]
+        self.assertEqual(codes, [401] * 10 + [429])
+
+    async def test_address_header_needs_the_relay_token(self):
+        await self.user(7)
+        with mock.patch.object(config, "RELAY_TOKEN", "r" * 40, create=True):
+            codes = [await self.login(7, "wrong", **{"X-Sova-Client-IP": f"10.0.0.{n}"}) for n in range(11)]
+            self.assertEqual(codes[-1], 429, "вигадані адреси без ключа ретранслятора — одна адреса")
+            self.assertEqual(await self.login(7, PASSWORD, **{"X-Sova-Client-IP": "192.0.2.1", "X-Sova-Relay": "r" * 40}), 200)
+
+    async def test_password_check_does_not_freeze_the_api(self):
+        await self.user(7)
+        with mock.patch.object(core, "check_password", side_effect=lambda *_: time.sleep(0.6) or False):
+            t = time.monotonic()
+            login = asyncio.create_task(self.login(7, "wrong"))
+            await asyncio.sleep(0.1)
+            await self.client.get("/api/health")
+            self.assertLess(time.monotonic() - t, 0.5)
+            await login
+
+    async def test_token_in_the_address_is_not_accepted(self):
+        await self.user(7)
+        token = await core.new_session(7)
+        self.assertEqual((await self.client.get(f"/api/me/stats?t={token}")).status, 401)
+
+
+class RestoreTests(SovaCase):
+    def database(self, *sql) -> bytes:
+        path = config.DATA_DIR / "made.sqlite"
+        con = sqlite3.connect(path)
+        for s in sql:
+            con.execute(s)
+        con.commit()
+        con.close()
+        data = path.read_bytes()
+        path.unlink()
+        return data
+
+    async def restore(self, data):
+        with mock.patch.object(backup, "make_backup", mock.AsyncMock(return_value=("before.db.gz", 1))):
+            return await backup.restore(data, "sova.db")
+
+    async def test_restores_a_backup(self):
+        await self.user(7)
+        await db.snapshot(str(config.DATA_DIR / "copy.sqlite"))
+        data = (config.DATA_DIR / "copy.sqlite").read_bytes()
+        await self.user(8)
+        await self.restore(data)
+        self.assertIsNotNone(await core.user(7))
+        self.assertIsNone(await core.user(8))
+        self.assertFalse(db.maintenance)
+
+    async def test_unusable_backup_keeps_the_current_database(self):
+        await self.user(7)
+        bad = self.database("CREATE TABLE users(x)", "CREATE TABLE acts(x)", "CREATE TABLE raps(x)")
+        with self.assertRaises(core.Fail):
+            await self.restore(bad)
+        self.assertFalse(db.maintenance, "сайт не лишається на обслуговуванні")
+        self.assertIsNotNone(await core.user(7), "попередня база повернулась")
+        self.assertEqual((await self.client.get("/api/health")).status, 200)
+
+
+class FileTests(SovaCase):
+    async def file(self, fid, uploader=99, age_days=0):
+        await db.run("INSERT INTO files(id,ch_id,msg_id,filename,uploader,t,url,url_exp) VALUES(?,?,?,?,?,?,?,?)",
+                     fid, "1", "1", "a.png", uploader, now_ms() - age_days * core.DAY, "https://cdn.example/a.png", int(time.time()) + 9999)
+
+    async def opens(self, sid, fid):
+        h = await self.headers(sid)
+        one = (await self.client.get(f"/api/files/{fid}/url", headers=h)).status
+        two = (await self.client.get(f"/api/files/{fid}", headers=h, allow_redirects=False)).status
+        self.assertEqual(one == 200, two == 302, "обидві адреси файлу мають однакові права")
+        return one == 200
+
+    async def test_report_file_opens_only_for_those_who_see_the_report(self):
+        await self.user(1), await self.user(2, dept="atc"), await self.user(3, rank=14, dept="lead"), await self.user(4, rank=10)
+        await self.file("report_file", uploader=1)
+        await self.act(1, files=["report_file"])
+        self.assertTrue(await self.opens(1, "report_file"), "автор")
+        self.assertTrue(await self.opens(3, "report_file"), "керівництво")
+        self.assertTrue(await self.opens(4, "report_file"), "керівник відділу")
+        self.assertFalse(await self.opens(2, "report_file"), "чужий відділ")
+
+    async def test_weekly_task_report_is_open_to_the_service(self):
+        await self.user(1), await self.user(2, dept="atc"), await self.user(5, rank=15, dept="prosecutor")
+        await self.file("wtask_file", uploader=1)
+        await self.act(1, kind="wt3", files=["wtask_file"])
+        self.assertTrue(await self.opens(2, "wtask_file"))
+
+    async def test_inspection_file_is_hidden_from_its_subject(self):
+        await self.user(1), await self.user(2, rank=9, dept="vvb"), await self.user(3, rank=14, dept="lead")
+        await self.file("insp_file", uploader=2)
+        await db.run("INSERT INTO inspections(sid,author,files,status) VALUES(1,2,?,'open')", json.dumps(["insp_file"]))
+        self.assertFalse(await self.opens(1, "insp_file"))
+        self.assertTrue(await self.opens(2, "insp_file"))
+        self.assertTrue(await self.opens(3, "insp_file"))
+
+    async def test_discipline_evidence_opens_for_the_punished_and_the_journal(self):
+        await self.user(1), await self.user(2, dept="atc"), await self.user(3, rank=11), await self.user(4, rank=11, dept="atc")
+        await self.file("ns_file")
+        await db.run("INSERT INTO discipline(sid,dept,kind,files,issued_by) VALUES(1,'orv','remark',?,99)", json.dumps(["ns_file"]))
+        self.assertTrue(await self.opens(1, "ns_file"))
+        self.assertTrue(await self.opens(3, "ns_file"))
+        self.assertFalse(await self.opens(2, "ns_file"))
+        self.assertFalse(await self.opens(4, "ns_file"))
+
+    async def test_case_protocol_rapport_finance_and_candidate_files_are_closed_to_others(self):
+        await self.user(1), await self.user(2, dept="atc"), await self.user(3, rank=15, dept="lead")
+        x = lambda fid: json.dumps({"files": [fid], "team": []})
+        for fid in ("case_f", "prot_f", "rap_f", "fin_f", "cand_f"):
+            await self.file(fid)
+        await db.run("INSERT INTO cases(dept,author,data) VALUES('orv',1,?)", json.dumps({"evidence": [{"files": ["case_f"]}]}))
+        await db.run("INSERT INTO protocols(author,dept,status,data) VALUES(1,'orv','signed',?)", x("prot_f"))
+        await db.run("INSERT INTO raps(by_sid,dept,type,data) VALUES(1,'orv','refund',?)", x("rap_f"))
+        await db.run("INSERT INTO fin_docs(kind,author,data) VALUES('report',3,?)", x("fin_f"))
+        await db.run("INSERT INTO candidates(discord_id,sid,name,photo) VALUES('5',5,'К','cand_f')")
+        for fid in ("case_f", "prot_f", "rap_f", "fin_f", "cand_f"):
+            self.assertFalse(await self.opens(2, fid), fid)
+            self.assertTrue(await self.opens(3, fid), fid)
+        for fid in ("case_f", "prot_f", "rap_f"):
+            self.assertTrue(await self.opens(1, fid), fid)
+
+    async def test_news_and_library_files_are_open_to_everyone(self):
+        await self.user(2)
+        await self.file("news_f"), await self.file("lib_f")
+        await db.run("INSERT INTO news(author,title,img) VALUES(1,'Н','news_f')")
+        await db.run("INSERT INTO kb_items(title,files) VALUES('Б',?)", json.dumps(["lib_f"]))
+        self.assertTrue(await self.opens(2, "news_f"))
+        self.assertTrue(await self.opens(2, "lib_f"))
+
+    async def test_public_evidence_link_expires(self):
+        await self.file("fresh"), await self.file("old", age_days=weekly_xlsx.PUBLIC_DAYS + 1)
+        for fid, status in (("fresh", 302), ("old", 410)):
+            r = await self.client.get(f"/f/{fid}/{await weekly_xlsx.sign(fid)}", allow_redirects=False)
+            self.assertEqual(r.status, status, fid)
+        self.assertEqual((await self.client.get("/f/fresh/bad", allow_redirects=False)).status, 404)
+
+
+class RightsTests(SovaCase):
+    async def test_who_approves_a_report(self):
+        author, chief = await self.user(1), await self.user(3, rank=14, dept="lead")
+        mate, head, other = await self.user(2), await self.user(4, rank=10), await self.user(5, rank=10, dept="atc")
+        a = {"by_sid": 1, "status": "wait", "type": "patrol", "dept": "orv", "t": now_ms()}
+        self.assertEqual([core.can_approve_act(u, a) for u in (author, mate, head, other, chief)], [False, False, True, False, True])
+        self.assertFalse(core.can_approve_act(chief, {**a, "status": "ok"}), "вже розглянуто")
+        self.assertFalse(core.can_approve_act(chief, {**a, "by_sid": 3}), "власний звіт")
+
+    async def test_department_heads_approve_reports_that_count_in_a_weekly_task(self):
+        deputy, head, other = await self.user(2, rank=11), await self.user(3, rank=12), await self.user(5, rank=12, dept="atc")
+        chief = await self.user(4, rank=14, dept="lead")
+        await db.run("INSERT INTO wtasks(week,cat,title,mode,act,target) VALUES(?,'easy','П','act','patrol',50)", core.week_start(0))
+        await wtasks.register()
+        a = {"by_sid": 1, "status": "wait", "type": "patrol", "dept": "orv", "t": core.week_start(0) + 1000}
+        self.assertEqual([core.can_approve_act(u, a) for u in (deputy, head, other, chief)], [True, True, False, True])
+        own = {**a, "type": "wt9"}   # власне завдання тижня — лише керівництво
+        self.assertEqual([core.can_approve_act(u, own) for u in (deputy, head, chief)], [False, False, True])
+
+    async def test_refund_is_approved_only_by_the_leadership(self):
+        head, chief = await self.user(4, rank=12), await self.user(3, rank=14, dept="lead")
+        r = {"by_sid": 1, "status": "wait", "type": "refund", "dept": "orv", "data": "{}"}
+        self.assertFalse(core.can_approve_rap(head, r))
+        self.assertTrue(core.can_approve_rap(chief, r))
+        self.assertFalse(core.can_approve_rap({**chief, "curator_ro": True}, r))
+
+
+class BonusTests(SovaCase):
+    async def rows(self, **cfg):
+        return {r["sid"]: r for r in await bonus.calc_rows(core.week_start(0), {**bonus.DEFAULT_CFG, **cfg})}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await db.set_setting("coef", {"patrol": 1})
+
+    async def test_rate_threshold_and_personal_cap(self):
+        for sid, qty in ((1, 9), (2, 12), (3, 90)):
+            await self.user(sid)
+            await self.act(sid, qty=qty)
+        await self.act(1, qty=50, status="wait")   # не підтверджено — не рахується
+        self.assertEqual({s: r["amount"] for s, r in (await self.rows()).items()}, {1: 0, 2: 12000, 3: 25000})
+
+    async def test_active_reprimand_blocks_the_bonus(self):
+        await self.user(1)
+        await self.act(1, qty=20)
+        await db.run("INSERT INTO discipline(sid,kind,status,issued,expires) VALUES(1,'reprimand','active',?,?)", now_ms() - core.DAY, now_ms() + core.DAY)
+        self.assertEqual((await self.rows())[1]["amount"], 0)
+
+    async def test_total_never_exceeds_the_limit(self):
+        for sid in (1, 2, 3):
+            await self.user(sid)
+            await self.act(sid, qty=20)
+        amounts = [r["amount"] for r in (await self.rows(limit=10000)).values()]
+        self.assertLessEqual(sum(amounts), 10000)
+        self.assertEqual(amounts, [3300] * 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
