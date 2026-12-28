@@ -9,6 +9,7 @@ import discord
 
 import core
 import docpost
+import review
 import overrides as ov
 import style
 from core import Fail
@@ -145,6 +146,7 @@ async def act(u: dict, did: int, action: str, b: dict) -> dict:
         if not can_prepare(u) or d["status"] != "wait":
             raise Fail("Відкликати можна документ на погодженні.", 403)
         d = await _set(d, u, "draft", "withdraw")
+        await journal(d, u, "Відкликано автором")
     elif action in ("ok", "return", "rej"):
         if not can_approve(u) or d["status"] != "wait":
             raise Fail("Цей документ зараз не на вашому погодженні.", 403)
@@ -154,6 +156,7 @@ async def act(u: dict, did: int, action: str, b: dict) -> dict:
             raise Fail("Вкажіть причину.")
         st = {"ok": "approved", "return": "draft", "rej": "rejected"}[action]
         d = await _set(d, u, st, action, note, **({"approver": u["sid"], "approved": now_ms()} if action == "ok" else {}))
+        await review.credit(u, "fin", d["no"], f"Документ Мінфіну: {review.DECISION[action]}", d["author"])
         await journal(d, u, {"ok": "ПОГОДЖЕНО — можна подавати на форум", "return": f"Повернуто: {note}", "rej": f"Відмовлено: {note}"}[action])
         if action == "ok":
             await db.audit(u["sid"], "Погоджено клопотання Мінфіну" if d["kind"] == "petition" else "Погоджено звіт про використання коштів",
@@ -211,6 +214,8 @@ async def fin_embed(d: dict, label: str = "") -> discord.Embed:
     author = await core.user(d["author"]) if d.get("author") else None
     money = lambda v: f"${v:,}".replace(",", " ")
     state, color = FIN_STATE.get(d["status"], ("📄 " + label[:60], 0xC9A05A))
+    if (d.get("history") or [{}])[-1].get("action") == "withdraw":
+        state = "↩️ Відкликано автором"
     e = style.card(d["no"], ("Клопотання про виділення цільових коштів" if d["kind"] == "petition" else "Звіт про цільове використання коштів"),
                    state, color, fields=[
         ("Сума", f"**{money(d['total'])}**"),

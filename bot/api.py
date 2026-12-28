@@ -1846,6 +1846,7 @@ async def start() -> web.AppRunner:
     await ov.load(db)
     await core.load_custom_acts()
     await review.since()  # момент запуску балів за перевірку (ставиться один раз)
+    await review.since_all()
     core.ROLES_CHANGED.append(build_structure)
     asyncio.create_task(finance.reminder_loop())
     asyncio.create_task(docpost.reminder_loop())  # нагадування про документи, що чекають рішення понад добу
@@ -1857,6 +1858,7 @@ async def start() -> web.AppRunner:
     asyncio.create_task(structure_loop())
     asyncio.create_task(notify.remind_loop())     # особисті нагадування: документ чекає понад 24 / 48 год
     asyncio.create_task(kb.ensure_seeded())
+    asyncio.create_task(cars.publish_missing())   # погоджені авто без картки в каналі погоджених
     asyncio.create_task(cars.purge_gone())        # разово: авто тих, кого звільнили до автоочищення
     return runner
 

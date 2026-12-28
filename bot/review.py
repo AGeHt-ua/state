@@ -1,29 +1,42 @@
-"""Бали за перевірку документів для Заступника начальника відділу і вище (звання від 11).
+"""Бали за перевірку документів — кожному, хто ухвалив рішення.
 
 За кожне своє рішення (погодив, відхилив, повернув) керівник отримує бали:
   • звіт, протокол затримання, рапорт (кожна віза рапорту на переведення / розподіл), анкета кандидата (ВВБ і ВКПП), запит на допуск — 1 бал;
-  • рішення по кейс-файлу — 2 бали.
+  • рішення по кейс-файлу — 2 бали;
+  • решта документів — за PTS (журнал review_log, запис робиться в момент рішення; за власний документ балів немає).
 Рахуються лише рішення після запуску системи (налаштування «review_pts_since»), щоб накопичені бали й підвищення
 не змінились заднім числом. Бали додаються до тижневих (премії, рейтинг, статистика відділів) і до балів на підвищення.
-Звання береться поточне: хто опустився нижче 11, бали за перевірку перестає отримувати."""
+До «review_all_since» бали отримували лише звання від 11 — старі рішення молодших так і лишаються без балів."""
 import json
 import time
 
 from db import db, now_ms
 
 DOC_PTS, CASE_PTS, MIN_RANK = 1, 2, 11
+PTS = {"pet": 1, "np": 1, "callsign": 1, "car": 1, "appeal": 2, "insp": 3, "fin": 2, "bonus": 2, "exam": 2}
 CASE_ACTIONS = ("ok", "return", "rej")
 FAR = 1 << 62
 STAGED_RAPS = ("transfer", "assign")   # рапорти з кількома візами: бал за кожну візу
 
 
-async def since() -> int:
+async def since(key: str = "review_pts_since") -> int:
     """Момент запуску нарахування; ставиться один раз при першому старті."""
-    t = await db.get_setting("review_pts_since", None)
+    t = await db.get_setting(key, None)
     if not t:
         t = now_ms()
-        await db.set_setting("review_pts_since", t)
+        await db.set_setting(key, t)
     return int(t)
+
+
+async def since_all() -> int:
+    """Звідки бали отримують і ті, хто нижче 11 звання."""
+    return await since("review_all_since")
+
+
+async def credit(u: dict, kind: str, no: str, what: str, author: int | None = None):
+    """Бали за щойно ухвалене рішення (PTS); за документ, який людина подала сама, — нічого."""
+    if u["sid"] != author:
+        await db.run("INSERT INTO review_log(sid,pts,t,no,what) VALUES(?,?,?,?,?)", u["sid"], PTS[kind], now_ms(), no, what)
 
 
 DECISION = {"ok": "погоджено", "rej": "відхилено", "return": "повернуто на доопрацювання"}
@@ -71,7 +84,10 @@ async def details(t0: int, t1: int) -> list[dict]:
     for who, t, no, what in rows:
         if str(who) in sid_of:
             add(sid_of[str(who)], DOC_PTS, t, no, what)
-    return out
+    for r in await db.all("SELECT sid, pts, t, no, what FROM review_log WHERE t>=? AND t<?", t0, t1):
+        add(r["sid"], r["pts"], r["t"], r["no"], r["what"])
+    every, leads = await since_all(), {r["sid"] for r in await db.all("SELECT sid FROM users WHERE rank>=?", MIN_RANK)}
+    return [e for e in out if e["t"] >= every or e["sid"] in leads]
 
 
 async def _events(t0: int, t1: int) -> list[tuple[int, int]]:
@@ -84,7 +100,7 @@ CACHE_S = 30  # одна сторінка кабінету питає бали �
 
 
 async def points_all(t0: int = 0, t1: int = FAR) -> dict[int, int]:
-    """Бали за перевірку всіх керівників (звання від 11) за проміжок (кеш на CACHE_S секунд)."""
+    """Бали за перевірку всіх, хто ухвалював рішення, за проміжок (кеш на CACHE_S секунд)."""
     hit = _cache.get((t0, t1))
     if hit and time.monotonic() - hit[0] < CACHE_S:
         return dict(hit[1])
@@ -99,10 +115,10 @@ async def _points_all(t0: int, t1: int) -> dict[int, int]:
     events = await _events(t0, t1)
     if not events:
         return {}
-    leads = {r["sid"] for r in await db.all("SELECT sid FROM users WHERE rank>=? AND status NOT IN ('dismissed','removed')", MIN_RANK)}
+    staff = {r["sid"] for r in await db.all("SELECT sid FROM users WHERE rank>0 AND status NOT IN ('dismissed','removed')")}  # куратор і прокурор — без звання
     out: dict[int, int] = {}
     for sid, p in events:
-        if sid in leads:
+        if sid in staff:
             out[sid] = out.get(sid, 0) + p
     return out
 

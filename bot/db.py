@@ -264,6 +264,10 @@ CREATE TABLE IF NOT EXISTS voice_rooms (   -- приватні войс-кімн
   created    INTEGER
 );
 CREATE INDEX IF NOT EXISTS voice_owner ON voice_rooms(owner);
+CREATE TABLE IF NOT EXISTS review_log (    -- бали за перевірку документів (review.py)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sid INTEGER, pts INTEGER, t INTEGER, no TEXT, what TEXT
+);
+CREATE INDEX IF NOT EXISTS review_log_t ON review_log(t);
 CREATE INDEX IF NOT EXISTS acts_reviewed ON acts(reviewed);
 CREATE INDEX IF NOT EXISTS raps_reviewed ON raps(reviewed);
 CREATE INDEX IF NOT EXISTS cases_updated ON cases(updated);

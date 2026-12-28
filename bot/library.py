@@ -1,12 +1,19 @@
 """Бібліотека (лекції, внутрішні документи, пам'ятки) та онлайн-іспити з перевіркою ВКПП."""
 import json
+import logging
+
+import discord
 
 import core
 import overrides as ov
 import promo
+import review
+import style
 from core import Fail
 from db import db, now_ms
 from roles import rank_name
+
+log = logging.getLogger("sova.library")
 
 CATS = {"lecture": "Лекції", "internal": "Внутрішні документи СБУ", "memo": "Пам'ятки та інструкції", "material": "Навчальні матеріали"}
 
@@ -185,7 +192,26 @@ async def submit(u: dict, eid: int, answers: dict) -> dict:
     score = None if manual else auto
     await db.run("UPDATE attempts SET answers=?, auto=?, total=?, score=?, status=?, finished=?, late=? WHERE id=?",
                  json.dumps(per, ensure_ascii=False), auto, total, score, status, now_ms(), int(bool(late)), a["id"])
-    return await attempt_out(await db.one("SELECT * FROM attempts WHERE id=?", a["id"]), e, reveal=not manual)
+    out = await attempt_out(await db.one("SELECT * FROM attempts WHERE id=?", a["id"]), e, reveal=not manual)
+    await journal(out)
+    return out
+
+
+async def journal(x: dict):
+    """Іспит складено чи перевірено — коротка картка без питань і відповідей (канал «exam», інакше — ВКПП)."""
+    try:
+        ch = await core.channel("exam") or await core.channel("vkpp")
+        if not ch:
+            return
+        wait = x["status"] == "submitted"
+        state, color = ("🕓 Чекає перевірки ВКПП", style.GOLD) if wait else ("✅ Складено", style.GREEN) if x["counts"] else \
+            ("⌛ Прострочено — не зараховано", style.RED) if x.get("late") else ("⛔ Не складено", style.RED)
+        await ch.send(embed=style.card(f"ІСП-{x['id']:04d}", "Іспит", state, color, t=x["finished"], fields=[
+            ("Іспит", style.esc(x["examTitle"])), ("Складав", f"{x['rankName']} {style.esc(x['name'])} · №{x['sid']}"),
+            ("Результат", None if wait else f"**{x['pct']}%** (потрібно {x['pass_pct']}%)"),
+            ("Перевірив", style.esc(x["graderName"]) if x.get("graderName") else None)]), allowed_mentions=discord.AllowedMentions.none())
+    except Exception as ex:  # результат уже збережено
+        log.warning("Іспит №%s: картку не надіслано: %s", x.get("id"), ex)
 
 
 async def grade(u: dict, aid: int, points: dict, note: str) -> dict:
@@ -207,7 +233,11 @@ async def grade(u: dict, aid: int, points: dict, note: str) -> dict:
         score += p.get("points") or 0
     await db.run("UPDATE attempts SET answers=?, score=?, status='graded', grader=?, graded=?, note=? WHERE id=?",
                  json.dumps(per, ensure_ascii=False), score, u["sid"], now_ms(), (note or "")[:1000], aid)
-    return await attempt_out(await db.one("SELECT * FROM attempts WHERE id=?", aid), e, reveal=True, keys=True)
+    out = await attempt_out(await db.one("SELECT * FROM attempts WHERE id=?", aid), e, reveal=True, keys=True)
+    if a["status"] == "submitted":  # повторне виправлення оцінки балів не додає
+        await review.credit(u, "exam", f"ІСП-{aid:04d}", f"Перевірено іспит №{a['sid']}: {e['title'][:60]}")
+    await journal(out)
+    return out
 
 
 async def attempt_delete(u: dict, aid: int):

@@ -301,6 +301,77 @@ class RightsTests(SovaCase):
 
 
 
+class ReviewPointsTests(SovaCase):
+    """Бали за перевірку документів: кожному, хто вирішив, але не за свій документ і не заднім числом."""
+    async def pts(self, sid):
+        import review
+        review._cache.clear()
+        return await review.points(sid)
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        import review
+        await review.since()
+        await review.since_all()
+        self.head, self.chief, self.agent = await self.user(15, 15, "lead"), await self.user(14, 14, "lead"), await self.user(3, 3)
+
+    async def test_every_kind_of_review_is_counted(self):
+        import callsigns
+        import cars
+        import finance
+        import library
+        import petitions
+        now = now_ms()
+        total = 0
+
+        async def step(coro, pts):
+            nonlocal total
+            await coro
+            total += pts
+            self.assertEqual(await self.pts(15), total)
+        p = await petitions.create(self.agent, {"kind": "other", "subject": "Камери", "addressee": "Суд", "body": "Прошу надати записи."})
+        await step(petitions.decide(self.head, p["id"], "ok"), 1)
+        cs = await db.run("INSERT INTO callsigns(sid,dept,callsign,status,t) VALUES(3,'orv','ГРІМ','wait',?)", now)
+        await step(callsigns.decide(self.head, cs, False, "зайнятий"), 1)
+        car = await db.run("INSERT INTO cars(owner,status,data,history,created,updated) VALUES(3,'wait',?,'[]',?,?)", json.dumps({"model": "A", "plate": "AA1"}), now, now)
+        await step(cars.act(self.head, car, "approve", {}), 1)
+        ns = await db.run("INSERT INTO discipline(sid,dept,kind,violation,reason,status,issued_by,issued,history,appeal) VALUES(3,'orv','remark','other','х','active',14,?,'[]',?)",
+                          now, json.dumps({"t": now, "text": "незаконно", "decision": None}))
+        await step(discipline.decide(self.head, ns, "uphold"), 2)
+        fin = await db.run("INSERT INTO fin_docs(kind,author,status,data,history,created,updated) VALUES('petition',14,'wait','{}','[]',?,?)", now, now)
+        await step(finance.act(self.head, fin, "rej", {"note": "не зараз"}), 2)
+        bn = await db.run("INSERT INTO bonuses(week,status,rows,cfg,history,created_by,created,updated) VALUES(?,'sent','[]','{}','[]',14,?,?)", core.week_start(1), now, now)
+        await step(bonus.move(self.head, bn, "approved"), 2)
+        sp = await db.run("INSERT INTO inspections(sid,title,conclusion,files,kind,data,status,author,created,updated,visas,history) "
+                          "VALUES(3,'Справа','висновок','[]','check','{}','sent',14,?,?,'[]','[]')", now, now)
+        await step(discipline.insp_move(self.head, sp, "closed"), 3)
+        ex = await db.run("INSERT INTO exams(title,questions,status,author,t) VALUES('Статут',?,'published',14,?)",
+                          json.dumps([{"id": 1, "type": "text", "q": "?", "options": [], "correct": [], "points": 5}]), now)
+        at = await db.run("INSERT INTO attempts(exam_id,sid,answers,total,status,started,finished) VALUES(?,3,'{}',5,'submitted',?,?)", ex, now, now)
+        await step(library.grade(self.head, at, {"1": 5}, ""), 2)
+        await step(library.grade(self.head, at, {"1": 4}, ""), 0)  # виправлення оцінки балів не додає
+
+    async def test_order_signed_by_its_author_gives_nothing(self):
+        import orders
+        ids = [await db.run("INSERT INTO orders(sid,kind,from_rank,to_rank,from_dept,to_dept,by_sid,t,status,otype,stage,route,visas) "
+                            "VALUES(3,'appoint',3,4,'orv','orv',?,?,'draft','appoint','sign','sign','[]')", by, now_ms()) for by in (15, 14)]
+        await orders.reject(self.head, ids[0], "помилка")
+        self.assertEqual(await self.pts(15), 0)
+        await orders.reject(self.head, ids[1], "помилка")
+        self.assertEqual(await self.pts(15), 1)
+
+    async def test_junior_reviewers_are_counted_only_from_now_on(self):
+        await self.user(8, 8, "academy")
+        await db.set_setting("review_pts_since", 1)
+        t = now_ms()
+        old, new = await self.act(3), await self.act(3)
+        for a, when in ((old, t - 86_400_000), (new, t + 1000)):
+            await db.run("UPDATE acts SET reviewer=8, reviewed=? WHERE id=?", when, a)
+        self.assertEqual(await self.pts(8), 1)
+        await db.run("UPDATE acts SET reviewer=14 WHERE reviewer=8")
+        self.assertEqual(await self.pts(14), 2)
+
+
 class ProtocolTests(SovaCase):
     DATA = {"place": "Vinewood", "who": "Іван Тест", "arts": ["263"], "desc": "Затримано на місці злочину зі зброєю.", "rights": True,
             "video": "https://example.com/v", "decision": "short", "term": 5, "team": [2, 2, 1, 4], "photo": "abc"}

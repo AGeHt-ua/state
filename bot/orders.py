@@ -14,6 +14,7 @@ import discord
 import core
 import notify
 import docpost
+import review
 import overrides as ov
 import style
 from core import Fail
@@ -231,6 +232,7 @@ async def approve(u: dict, oid: int) -> dict:
     visas = _visas(o) + [{"stage": st, "sid": u["sid"], "name": u["name"], "rank": u["rank"], "t": now_ms()}]
     await db.run("UPDATE orders SET stage=?, visas=? WHERE id=? AND status='draft'", nxt, json.dumps(visas, ensure_ascii=False), oid)
     o = await get(oid)
+    await review.credit(u, "np", f"НП-{oid:04d}", "Проєкт наказу: віза", o["by_sid"])
     await journal(o, u, f"Погоджено ({STAGE_NAME[st]}) · далі: {STAGE_NAME[nxt]}")
     notify.later(notify.next_step("np", oid, u))
     return o
@@ -284,6 +286,7 @@ async def sign(u: dict, oid: int, tag: str | None = None) -> dict:
     except Exception as ex:
         log.warning("НП-%04d: ролі в Discord не оновлено: %s", oid, ex)
         warn = "Discord зараз не відповідає — ролі за наказом не оновлено. Натисніть «Синхронізувати» в картці співробітника пізніше."
+    await review.credit(u, "np", f"НП-{oid:04d}", "Проєкт наказу: підписано", o["by_sid"])
     await db.audit(u["sid"], "Призначення на посаду", p["sid"],
                    f"{rank_name(p['rank'])} / {DEPTS[p['dept']]['s']} → {to_label(o).replace(' · ', ' / ', 1)} · НП-{oid:04d}")
     o = await get(oid)
@@ -309,6 +312,7 @@ async def reject(u: dict, oid: int, note: str) -> dict:
         raise Fail("Вкажіть причину — її побачить той, хто готував проєкт.")
     await db.run("UPDATE orders SET status='rejected', signed_by=?, signed=?, note=? WHERE id=?", u["sid"], now_ms(), (note or "")[:300], oid)
     o = await get(oid)
+    await review.credit(u, "np", f"НП-{oid:04d}", "Проєкт наказу: відхилено", o["by_sid"])
     await journal(o, u, "Проєкт наказу відхилено" + (f": {note}" if note else ""))
     notify.later(notify.outcome("np", oid, o["by_sid"], "Відхилено — можна виправити й подати знову", u, note))
     return o

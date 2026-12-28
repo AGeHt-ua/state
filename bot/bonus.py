@@ -177,8 +177,9 @@ async def move(u: dict, bid: int, to: str, tag: str | None = None) -> dict:
     h = s["history"] + [{"t": now_ms(), "sid": u["sid"], "name": u["name"], "action": to}]
     await db.run("UPDATE bonuses SET status=?, history=?, updated=? WHERE id=?", to, json.dumps(h, ensure_ascii=False), now_ms(), bid)
     s = await get(bid)
-    if to in ("sent", "paid"):
-        await journal(s, u, FLOW[to][2], tag=tag)
+    await journal(s, u, FLOW[to][2], tag=tag)
+    if to == "approved":
+        await review.credit(u, "bonus", f"ВП-{bid:04d}", "Відомість премій: схвалено", s["created_by"])
     if to == "paid":
         await db.audit(u["sid"], "Виплачено премії", 0, f"тиждень {s['label']} · ${s['total']:,}".replace(",", " "))
     return s

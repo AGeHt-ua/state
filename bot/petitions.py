@@ -23,6 +23,7 @@ import logging
 import core
 import notify
 import docpost
+import review
 import orders
 import overrides as ov
 import style
@@ -291,6 +292,7 @@ async def decide(u: dict, pid: int, decision: str, note: str = "") -> dict:
         else:
             raise Fail("Невідоме рішення.")
         p = await _row(pid)
+        await review.credit(u, "pet", no(p), f"Клопотання №{p['by_sid']}: {label[:80]}", p["by_sid"])
     await journal(p, u, label)
     if p["status"] == "wait":
         notify.later(notify.next_step("pet", pid, u))

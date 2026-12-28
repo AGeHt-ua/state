@@ -20,6 +20,7 @@ import discord
 
 import core
 import overrides as ov
+import review
 import style
 from core import Fail
 from db import db, now_ms
@@ -221,6 +222,7 @@ async def act(u: dict, cid: int, action: str, b: dict) -> dict:
         await db.run("UPDATE cars SET status=?, approver=?, decided=?, history=?, updated=? WHERE id=?",
                      st, u["sid"], now_ms(), _hist(c, u, action, note), now_ms(), c["id"])
         c = await get(c["id"], u)
+        await review.credit(u, "car", c["no"], f"Реєстрація авто №{c['owner']}: " + ("затверджено" if st == "ok" else "відмовлено"), c["owner"])
         await db.audit(u["sid"], "Зареєстровано особистий транспорт" if st == "ok" else "Відмовлено в реєстрації транспорту",
                        c["owner"], f"{c['no']} · {x['model']} · {x['plate']}" + (f" · {note}" if note else ""))
         await journal(c)
@@ -322,6 +324,17 @@ async def publish(c: dict):
         await db.run("UPDATE cars SET pub_msg=? WHERE id=?", str(m.id), c["id"])
     except Exception as err:
         log.warning("Реєстр транспорту: картка №%s у канал погоджених не надіслана: %s", c["id"], err)
+
+
+async def publish_missing():
+    """Після запуску: зареєстровані авто, картки яких немає в каналі погоджених (погоджено до появи каналу або був збій)."""
+    await asyncio.sleep(90)  # Discord підключився, purge_gone прибрав авто звільнених
+    for r in await db.all("SELECT id FROM cars WHERE status='ok' AND pub_msg IS NULL"):
+        try:
+            await publish(await get(r["id"]))
+        except Fail:
+            continue
+        await asyncio.sleep(2)
 
 
 async def set_image(cid: int, pages: list[bytes]) -> bool:

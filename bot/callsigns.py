@@ -8,6 +8,7 @@ import discord
 
 import core
 import overrides as ov
+import review
 import style
 from core import Fail
 from db import db, now_ms
@@ -60,6 +61,7 @@ async def withdraw(u: dict, rid: int):
     if not r or r["sid"] != u["sid"] or r["status"] != "wait":
         raise Fail("Заявку не знайдено або її вже розглянуто.", 404)
     await db.run("UPDATE callsigns SET status='cancel', reviewed=? WHERE id=?", now_ms(), rid)
+    await journal(u, r["callsign"], r["dept"], "Відкликано автором")
 
 
 @core.serialized("cs")
@@ -72,6 +74,7 @@ async def decide(actor: dict, rid: int, ok: bool, note: str = "") -> dict:
     if ok and await taken(r["callsign"].upper(), r["sid"]):
         raise Fail("Позивний уже зайнятий.")
     await db.run("UPDATE callsigns SET status=?, reviewer=?, reviewed=?, note=? WHERE id=?", "ok" if ok else "rej", actor["sid"], now_ms(), note[:300], rid)
+    await review.credit(actor, "callsign", f"ПЗВ-{rid:04d}", f"Позивний №{r['sid']}: " + ("затверджено" if ok else "відмовлено"), r["sid"])
     p = await core.user(r["sid"])
     if ok and p:
         await db.run("UPDATE users SET callsign=? WHERE sid=?", r["callsign"], r["sid"])

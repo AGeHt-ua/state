@@ -10,6 +10,7 @@ import discord
 import core
 import notify
 import docpost
+import review
 import flags
 import overrides as ov
 import style
@@ -220,6 +221,9 @@ async def issue(u: dict, b: dict) -> dict:
             {"decision": "approve", "comment": "Застосовано заходи наказом", "sid": u["sid"], "name": u["name"], "rankName": rank_name(u["rank"]), "t": t},
             ensure_ascii=False)
         await db.run("UPDATE inspections SET status='closed', order_id=?, resolution=?, updated=? WHERE id=?", oid, res, t, insp["id"])
+        if insp["status"] == "sent":
+            await review.credit(u, "insp", insp.get("regno") or f"СП-{insp['id']:04d}", "Справа ВВБ: висновок затверджено наказом", insp["author"])
+            await insp_result(insp, u, f"ВИСНОВОК ЗАТВЕРДЖЕНО · НС-{oid:04d}")
     if insp:
         await flags.on_case(insp["id"], f"Застосовано заходи наказом НС-{oid:04d}")
     await apply(u, o, target)
@@ -313,6 +317,7 @@ async def decide(u: dict, oid: int, action: str, note: str = "") -> dict:
     flags.later(o["sid"], f"Сова: НС-{oid:04d} — {label.lower()}")
     await journal(o, target, u, label)
     if action in ("uphold", "cancel"):
+        await review.credit(u, "appeal", f"НС-{oid:04d}", label, o["sid"])
         try:
             await appeal_post(o, target)
         except Exception as ex:
@@ -625,12 +630,15 @@ async def insp_move(u: dict, iid: int, to: str, note: str = "") -> dict:
             await db.run("UPDATE inspections SET status='sent', visas=?, history=?, updated=? WHERE id=?",
                          json.dumps(visas, ensure_ascii=False), _ihist(i, u, "visa", note), now_ms(), iid)
             await insp_notice(await insp_get(iid), u, "sent")
+            await review.credit(u, "insp", i.get("regno") or f"СП-{iid:04d}", "Справа ВВБ: погоджено", i["author"])
             notify.later(notify.next_step("insp", iid, u))
         elif to == "closed" and st == "sent" and resolve:
             res = {"decision": "approve", "comment": note[:1000], "sid": u["sid"], "name": u["name"], "rankName": rank_name(u["rank"]), "t": now_ms()}
             await db.run("UPDATE inspections SET status='closed', resolution=?, history=?, updated=? WHERE id=?",
                          json.dumps(res, ensure_ascii=False), _ihist(i, u, "approve", note), now_ms(), iid)
             notify.later(notify.outcome("insp", iid, i["author"], "Висновок затверджено", u, note))
+            await review.credit(u, "insp", i.get("regno") or f"СП-{iid:04d}", "Справа ВВБ: висновок затверджено", i["author"])
+            await insp_result(i, u, "ВИСНОВОК ЗАТВЕРДЖЕНО")
             await flags.on_case(iid, f"Висновок у справі {i.get('regno') or iid} затверджено")
         elif to == "return" and ((st == "head" and (is_vvb_head(u) or chief)) or (st == "sent" and resolve)):
             if not note:
@@ -640,6 +648,8 @@ async def insp_move(u: dict, iid: int, to: str, note: str = "") -> dict:
             await db.run("UPDATE inspections SET status='open', visas='[]', resolution=?, history=?, updated=? WHERE id=?",
                          json.dumps(res, ensure_ascii=False) if res else None, _ihist(i, u, "return", note), now_ms(), iid)
             notify.later(notify.outcome("insp", iid, i["author"], "Повернуто на доопрацювання", u, note))
+            await review.credit(u, "insp", i.get("regno") or f"СП-{iid:04d}", "Справа ВВБ: повернуто на доопрацювання", i["author"])
+            await insp_result(i, u, "ПОВЕРНУТО НА ДООПРАЦЮВАННЯ")
         elif to == "deleted" and (chief or (i["author"] == u["sid"] and st in ("open", "paused"))):
             await db.run("UPDATE inspections SET status='deleted', history=?, updated=? WHERE id=?", _ihist(i, u, "delete"), now_ms(), iid)
             await flags.on_case(iid, f"Справу {i.get('regno') or iid} видалено")
@@ -666,6 +676,19 @@ async def insp_notice(i: dict, u: dict, stage: str = "sent"):
         await ch.send(embed=e, **(core.mention("insp") if stage == "sent" else {"allowed_mentions": discord.AllowedMentions.none()}))
     except discord.HTTPException as ex:
         log.warning("Сповіщення про перевірку: %s", ex)
+
+
+async def insp_result(i: dict, u: dict, label: str):
+    """Рішення у справі — в канал ВВБ, без змісту матеріалів і зауважень. Збій Discord рішення не скасовує."""
+    try:
+        ch = await core.channel("vvb")
+        if ch:
+            await ch.send(embed=style.document("СПРАВА ВВБ · " + label, style.GREEN if label.startswith("ВИСНОВОК") else style.GOLD, desc=style.block(
+                style.kv("СПРАВА", f"{i.get('regno') or 'СП-%04d' % i['id']} · {i['title'][:40]}", "white", True),
+                style.kv("РІШЕННЯ УХВАЛИВ", u["name"], "white"), style.kv("ДАТА", style.when(), "gray")),
+                footer="Матеріали — в ЄІС «Сова» → Дисципліна → Службові перевірки"), allowed_mentions=discord.AllowedMentions.none())
+    except Exception as ex:
+        log.warning("Рішення у справі ВВБ: %s", ex)
 
 
 async def background(sid: int) -> dict:
