@@ -2,6 +2,7 @@
 // Бот на SparkedHost відкриває тунель *.trycloudflare.com (адреса змінюється після перезапуску)
 // і повідомляє її сюди, підписавши ключем Ed25519. Worker перевіряє підпис відкритим ключем бота
 // (RELAY_PUBKEY у wrangler.toml) і пересилає всі запити сайту на актуальну адресу.
+// Сам сайт теж відкривається звідси: /state/site/ (сторінки беруться з GitHub Pages).
 
 const UPSTREAM_RE = /^https:\/\/([a-z0-9-]+\.trycloudflare\.com|sova-api\.family-castro\.fun)$/;  // тимчасовий або постійний тунель
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -17,6 +18,26 @@ async function verify(env, url, ts, sig, token) {
   if (!UPSTREAM_RE.test(url || "") || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
   const key = await crypto.subtle.importKey("raw", b64(env.RELAY_PUBKEY), { name: "Ed25519" }, false, ["verify"]);
   return crypto.subtle.verify({ name: "Ed25519" }, key, b64(sig), new TextEncoder().encode(token === undefined ? `${url}|${ts}` : `${url}|${ts}|${token}`));
+}
+
+// Сайт «Сови» з GitHub Pages: у частини людей сервери GitHub Pages недоступні, а Cloudflare працює.
+const PAGES = "https://ageht-ua.github.io";
+
+async function site(request, url) {
+  if (!["GET", "HEAD"].includes(request.method)) return json({ error: "Method not allowed" }, 405);
+  const headers = {};  // лише потрібне для кешу: токен відвідувача на GitHub не їде
+  for (const h of ["Accept", "If-None-Match", "If-Modified-Since"]) if (request.headers.has(h)) headers[h] = request.headers.get(h);
+  try {
+    const resp = await fetch(PAGES + url.pathname + url.search, { method: request.method, headers, redirect: "manual" });
+    const out = new Response(resp.body, resp);
+    const to = resp.headers.get("Location");
+    if (to) out.headers.set("Location", to.replace(PAGES, ""));
+    // файли з ?v= міняють адресу з кожною версією; кеш на добу береже денний ліміт запитів Worker
+    if (resp.ok && url.searchParams.has("v")) out.headers.set("Cache-Control", "public, max-age=86400");
+    return out;
+  } catch {
+    return new Response("Сайт «Сови» тимчасово недоступний. Спробуйте за хвилину.", { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
 }
 
 export default {
@@ -36,6 +57,9 @@ export default {
     if (url.pathname === "/__sova/status") {
       return json({ upstream: Boolean(await env.SOVA.get("upstream")) });
     }
+
+    if (url.pathname === "/") return Response.redirect(new URL("/state/site/", url).href, 302);
+    if (/^\/state(\/|$)/.test(url.pathname)) return site(request, url);
 
     // дозвіл CORS відповідаємо самі, без рейсу до бота; читати відповіді сторонні сайти все одно не зможуть — це вирішує бот
     if (request.method === "OPTIONS") {

@@ -34,4 +34,25 @@ const preflight = await worker.fetch(new Request("https://relay/api/me", { metho
 assert.equal(preflight.status, 204);
 assert.match(preflight.headers.get("Access-Control-Allow-Headers"), /Authorization/, "* не охоплює Authorization");
 assert.equal(seen, null, "дозвіл CORS не їде до бота");
+// сайт через ретранслятор: сторінки з GitHub Pages, без токена відвідувача й без звернень до бота
+let asked;
+globalThis.fetch = async (u, init) => {
+  asked = { url: u, headers: new Headers(init.headers) };
+  return u.endsWith("/state/site")
+    ? new Response(null, { status: 301, headers: { Location: "https://ageht-ua.github.io/state/site/" } })
+    : new Response("ok", { status: u.includes("missing") ? 404 : 200, headers: { "Cache-Control": "max-age=600" } });
+};
+const open = (path, init) => worker.fetch(new Request("https://relay" + path, init), env);
+const file = await open("/state/site/app.js?v=85", { headers: { Authorization: "Bearer secret", "If-None-Match": '"e"' } });
+assert.equal(asked.url, "https://ageht-ua.github.io/state/site/app.js?v=85");
+assert.equal(asked.headers.get("Authorization"), null, "токен не їде на GitHub");
+assert.equal(asked.headers.get("If-None-Match"), '"e"');
+assert.equal(file.headers.get("Cache-Control"), "public, max-age=86400");
+assert.equal((await open("/state/site/")).headers.get("Cache-Control"), "max-age=600", "сторінка оновлюється як раніше");
+assert.equal((await open("/state/site/missing.js?v=1")).headers.get("Cache-Control"), "max-age=600", "помилка не застрягає в кеші");
+assert.equal((await open("/state/site")).headers.get("Location"), "/state/site/", "переадресація не веде на github.io");
+assert.equal((await open("/")).headers.get("Location"), "https://relay/state/site/");
+asked = null;
+assert.equal((await open("/state/site/", { method: "POST" })).status, 405);
+assert.equal(asked, null);
 console.log("relay tests passed");
