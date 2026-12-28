@@ -1,6 +1,13 @@
 /* Розділи кабінету в стилі СБУ: посвідчення й дашборд, журнали документів, бланк рапорту, штатна структура, стрічка аудиту. */
 
 /* ---------- вкладки-теки ---------- */
+.hub{display:flex;flex-wrap:wrap;gap:6px;padding:18px max(24px,env(safe-area-inset-right,0px)) 0 max(24px,env(safe-area-inset-left,0px))}
+.hub a{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid var(--line2);border-radius:4px;background:var(--panel);color:var(--muted);font-weight:500;text-decoration:none}
+.hub a:hover{color:var(--fg);border-color:var(--gold)}
+.hub [aria-current]{color:var(--gold2);border-color:var(--gold);background:var(--gold-soft)}
+.hub .ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6}
+.hub .cnt{min-width:20px;padding:4px 6px;border-radius:10px;background:var(--gold);color:var(--gold-ink);font:600 12px/1 var(--body);text-align:center}
+@media (max-width:860px){.hub{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
 .tabs{border-bottom:1px solid var(--line2);gap:4px}
 .tabs button.tb{margin-bottom:-1px;padding:9px 14px;font-weight:500;transition:color .15s}
 .tabs button.tb:hover{color:var(--fg)}

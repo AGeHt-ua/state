@@ -251,16 +251,21 @@ const NAV = [  // [розділ, назва, кому видно, група м�
 const SOON = [];
 // Генеральний прокурор (не співробітник СБУ) бачить лише кейс-файли
 // розділи, вимкнені в адмін-панелі («Налаштування»), зникають з меню (адмін-панель — завжди)
-// «Клопотання» об'єднує все: Мінфін — вкладкою всередині (окремий пункт меню лише якщо розділ клопотань вимкнено)
-const petShown = () => navOk(NAV.find((n) => n[0] === "pet"));
+// Розділи всередині інших: Мінфін — у «Клопотаннях», решта — в «Особовому складі». Адреси в них свої;
+// окремим пунктом меню такий розділ стає, лише якщо головний вимкнено
+const HUB = { fin: "pet", disc: "staff", dept: "staff", hr: "staff", audit: "staff" };
+const hubOf = (k) => HUB[k] && navOk(NAV.find((n) => n[0] === HUB[k])) ? HUB[k] : k;
+const hubNav = (h) => NAV.filter((n) => navOk(n) && hubOf(n[0]) === h);
 const navOk = (n) => n[2](ME.me) && (ME.me.dept !== "prosecutor" || n[0] === "cases") && (n[0] === "admin" || (ME.modules || {})[n[0]] !== false);
-const navShown = () => NAV.filter((n) => navOk(n) && !(n[0] === "fin" && petShown()));
+const navShown = () => NAV.filter((n) => navOk(n) && hubOf(n[0]) === n[0]);
 const BANNER_TONE = { info: "📢", warn: "⚠", bad: "⛔", ok: "✅" };
 const TITLES = { home: "Головна", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", orders: "Накази", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
 
 function viewShell(inner) {
   const p = ME.pending || {};
-  const badge = { kb: p.exams, orders: p.orders, act: (p.acts || 0) + (p.prot || 0), rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: (p.pet || 0) + (petShown() ? p.fin || 0 : 0), tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
+  const badge = { kb: p.exams, orders: p.orders, act: (p.acts || 0) + (p.prot || 0), rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: p.pet, tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
+  const cnt = (n) => n ? `<span class="cnt">${n}</span>` : "";
+  const cur = hubOf(UI.view), inStaff = cur === "staff" ? hubNav("staff") : [];
   const dp = META.depts[ME.me.dept] || {};
   const c = dp.color || "#8a94a6";
   return `<div class="shell" style="--dept:${c}">
@@ -269,8 +274,8 @@ function viewShell(inner) {
     <div class="me"><span class="dp">${esc(ME.me.deptName)}</span><span class="nm">${esc(ME.me.name)}</span><span class="rk">${esc(ME.me.rankName)}</span>
       <div class="meta"><span>${esc(dp.s || "")}</span><span>№${ME.me.sid}</span></div></div>
     <nav class="nav" aria-label="Розділи">
-      ${navShown().map(([k, l, , g], i, all) => { const on = UI.view === k || (k === "pet" && UI.view === "fin" && petShown());
-        return `${!i || all[i - 1][3] !== g ? `<div class="sec">${g}</div>` : ""}<a href="#/${k}" data-a="nav" data-v="${k}"${on ? ' class="on" aria-current="page"' : ""}>${ico(k)}<span>${l}</span>${badge[k] ? `<span class="cnt">${badge[k]}</span>` : ""}</a>`; }).join("")}
+      ${navShown().map(([k, l, , g], i, all) => { const on = cur === k;
+        return `${!i || all[i - 1][3] !== g ? `<div class="sec">${g}</div>` : ""}<a href="#/${k}" data-a="nav" data-v="${k}"${on ? ' class="on" aria-current="page"' : ""}>${ico(k)}<span>${l}</span>${cnt(hubNav(k).reduce((s, n) => s + (badge[n[0]] || 0), 0))}</a>`; }).join("")}
       ${SOON.length && ME.me.dept !== "prosecutor" ? '<div class="sec">У розробці</div>' : ""}
       ${ME.me.dept === "prosecutor" ? "" : SOON.map((l) => `<button class="soon" disabled>${ico("soon")}<span>${l}</span></button>`).join("")}
     </nav>
@@ -282,9 +287,11 @@ function viewShell(inner) {
   <main class="main" style="--vc:${c}">
     <div class="fx-class"><span>ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</span><span class="r"><span class="live">ЗАХИЩЕНИЙ СЕАНС</span></span></div>
     <header class="top"><h2>${esc(TITLES[UI.view])}</h2>
-      <div class="right"><span class="fx-clock" id="fx-clock"></span><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${navShown().map((n) => `<option value="${n[1]}">`).join("")}</datalist></form></div></header>
+      <div class="right"><span class="fx-clock" id="fx-clock"></span><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${NAV.filter(navOk).map((n) => `<option value="${n[1]}">`).join("")}</datalist></form></div></header>
     ${ME.curator ? '<div class="note cur-note">👁 Наглядовий режим куратора: перегляд усіх розділів СБУ. Зміни — лише в адмін-панелі та схвалення відомостей премій. На сайті вас не видно.</div>' : ""}
     ${ME.banner ? `<div class="site-banner t-${esc(ME.banner.tone)}"><b>${BANNER_TONE[ME.banner.tone] || "📢"}</b><span>${esc(ME.banner.text)}</span></div>` : ""}
+    ${inStaff.length > 1 ? `<nav class="hub" aria-label="Особовий склад">${inStaff.map(([k, l]) =>
+      `<a href="#/${k}" data-a="nav" data-v="${k}"${UI.view === k ? ' aria-current="page"' : ""}>${ico(k)}<span>${k === "staff" ? "Склад і структура" : l}</span>${cnt(badge[k])}</a>`).join("")}</nav>` : ""}
     <section class="view" id="view">${inner}</section>
   </main></div>`;
 }
@@ -1247,7 +1254,7 @@ async function render(err) {
   const back = fromHistory ? (history.state && history.state.y) || 0 : null;  // «Назад» — на те саме місце
   const y = scrollY, prev = same ? $("#view").innerHTML : null;
   const path = routePath(), saved = same || UI.view === "game" ? undefined : PAGES.get(path);  // тренажери самі запускають код на своїй сторінці
-  const nav = $("nav.nav"), side = $(".side"), navAt = nav && [side.scrollTop, nav.scrollLeft], navFocus = nav && nav.contains(document.activeElement);
+  const nav = $("nav.nav"), side = $(".side"), navAt = nav && [side.scrollTop, nav.scrollLeft], navFocus = nav && nav.contains(document.activeElement), hubFocus = !!document.activeElement?.closest(".hub");
   try {
     $("#app").innerHTML = viewShell(same ? prev : saved ?? loading);
     if (same) { $("#view").dataset.quiet = "1"; scrollTo(0, y); }
@@ -1257,6 +1264,7 @@ async function render(err) {
       if (back !== null) scrollTo(0, back);
     }
     keepNav(navAt, navFocus);
+    if (hubFocus) $(".hub [aria-current]")?.focus({ preventScroll: true });
   } catch (e) {
     $("#app").innerHTML = `<div class="login"><div class="login-card"><p class="note bad">${esc(e.message)}</p><button class="btn" data-a="logout">Вийти</button></div></div>`;
     return;
@@ -1474,7 +1482,7 @@ const F = {
     } catch (e) { toast(e.message, 1); btn.disabled = false; btn.textContent = "📢 Опублікувати"; }
   },
   docgo: () => {
-    const inp = $("#docgo-q"), q = inp.value.trim().toLowerCase(), sec = q && navShown().find((n) => n[1].toLowerCase().startsWith(q));
+    const inp = $("#docgo-q"), q = inp.value.trim().toLowerCase(), sec = q && NAV.filter(navOk).find((n) => n[1].toLowerCase().startsWith(q));
     const path = docPath(inp.value) || (sec && sec[0]);
     if (!path) return toast("Вкажіть розділ або номер документа, напр. Премії, ЗВТ-0042, РАП-13, КФ-7", 1);
     inp.value = "";
