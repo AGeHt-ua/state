@@ -307,7 +307,8 @@ class DB:
                     "ALTER TABLE users ADD COLUMN vac_until INTEGER",
                     "ALTER TABLE files ADD COLUMN url TEXT", "ALTER TABLE files ADD COLUMN url_exp INTEGER",
                     "ALTER TABLE acts ADD COLUMN custom TEXT",
-                    "ALTER TABLE acts ADD COLUMN rej_note TEXT", "ALTER TABLE raps ADD COLUMN rej_note TEXT"):  # причина відмови — бачить автор
+                    "ALTER TABLE acts ADD COLUMN rej_note TEXT", "ALTER TABLE raps ADD COLUMN rej_note TEXT",  # причина відмови — бачить автор
+                    "ALTER TABLE acts ADD COLUMN parent INTEGER"):  # звіт автора протоколу, за яким зараховано участь напарника
             try:
                 await self.conn.execute(sql)
             except Exception:

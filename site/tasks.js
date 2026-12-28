@@ -21,6 +21,7 @@ async function load() {
   return st.o;
 }
 
+const protBtn = (x) => x.state !== "cancel" && x.open && /^(arrest|warrant)$/.test(x.key) ? '<button class="btn sm gold" data-a="goto" data-path="act/prot/new">Скласти протокол</button>' : "";
 function tile(x) {
   return `<li class="wt-it st-${x.state}" data-a="wtopen" data-id="${x.id}">
     <div class="wt-top"><span class="tk-ic">${icon(x)}</span><b class="tk-t">${esc(x.title)}</b>${x.repeat ? '<span class="chip mute" title="Повторюється щотижня">↻</span>' : ""}<span class="sp"></span>
@@ -28,7 +29,7 @@ function tile(x) {
     <div class="tk-g">Ціль: <b>${x.target}</b> × ${unit(x)} · <b>${x.pts}</b> б. за одиницю</div>
     ${x.state === "cancel" ? "" : `${pbar(x)}<div class="wt-nums"><b class="num">${x.n}/${x.target}</b><span class="muted small">${x.pct}%${x.wait ? ` · +${x.wait} на перевірці` : ""}${x.people ? ` · учасників: ${x.people}` : ""}</span>
       <span class="sp"></span>${x.mine ? `<span class="chip gold" title="Ваш внесок">ви: ${x.mine} · +${x.mine * x.pts} б.</span>` : ""}
-      ${x.canReport ? `<button class="btn sm gold" data-a="wtopen" data-id="${x.id}" data-rep="1">📨 Подати звіт</button>` : ""}</div>`}
+      ${x.canReport ? `<button class="btn sm gold" data-a="wtopen" data-id="${x.id}" data-rep="1">📨 Подати звіт</button>` : protBtn(x)}</div>`}
   </li>`;
 }
 
@@ -100,7 +101,7 @@ async function docView(id) {
         ${pbar(x, true)}<div class="tk-big"><b class="num">${x.n}/${x.target}</b> <span class="muted">· ${x.pct}%${x.wait ? ` · +${x.wait} на перевірці` : ""}</span>${x.mine ? ` <span class="chip gold">ваш внесок: ${x.mine} · +${x.mine * x.pts} б.</span>` : ""}</div>
         <div class="muted small">Поставив: ${esc(x.by || "—")} · ${fmtDT(x.created)}${x.doneAt ? ` · ціль досягнуто ${fmtDT(x.doneAt)}` : ""}</div>
       </section>
-      ${x.canReport ? repForm(x) : ""}
+      ${x.canReport ? repForm(x) : protBtn(x)}
       <section class="card"><header><h3>Звіти за завданням</h3><span class="sp cnt-b">${x.acts.length}</span></header>
         ${x.acts.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Звіт</th><th>Виконавець</th><th>Коли</th><th>Стан</th><th>Докази</th></tr></thead><tbody>
           ${x.acts.map((a) => `<tr><td class="mono"><a href="#/act/${a.id}">${esc(a.no)}</a>${a.units > 1 ? ` <span class="muted small">×${a.units}</span>` : ""}</td>

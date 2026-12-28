@@ -61,6 +61,7 @@ async def _doc(kind: str, did: int) -> dict | None:
     import discipline
     import orders
     import petitions
+    import protocols
     try:
         if kind == "pet":
             return await petitions._row(did)
@@ -70,6 +71,8 @@ async def _doc(kind: str, did: int) -> dict | None:
             return await cases.get(did)
         if kind == "insp":
             return await discipline.insp_get(did)
+        if kind == "pz":
+            return await protocols.get(did)
     except Exception:
         return None
     return None
@@ -86,6 +89,9 @@ def _can(kind: str, u: dict, d: dict) -> bool:
         return orders.can_act(u, d)
     if kind == "cases":
         return cases.can_decide(u, d)
+    if kind == "pz":
+        import protocols
+        return protocols.can_approve(u, d)
     if kind == "insp":
         if d["status"] == "head":
             return discipline.is_vvb_head(u) and d["author"] != u["sid"] and d["sid"] != u["sid"]
@@ -108,6 +114,8 @@ def _primary(kind: str, u: dict, d: dict) -> bool:
                 "mgmt": orders.is_mgmt_for(u, d["from_dept"]) or orders.is_mgmt_for(u, d["to_dept"]), "sign": orders.can_sign(u)}.get(st, True)
     if kind == "cases":
         return {"head": cases.is_head_for(u, d["dept"]), "mgmt": cases.is_mgmt_for(u, d["dept"])}.get(d["status"], True)
+    if kind == "pz":
+        return core.lead_of(u, d["dept"])
     return True
 
 
@@ -135,10 +143,12 @@ def _describe(kind: str, d: dict) -> tuple[str, str, str]:
     if kind == "insp":
         return d.get("regno") or f"СП-{d['id']:04d}", discipline.INSP_KINDS.get(d.get("kind") or "check", "Справа ВВБ") + f" · {d['title']}", \
             discipline.INSP_STATUS.get(d["status"], "")
+    if kind == "pz":
+        return d["no"], f"Протокол затримання · {d['data']['who']}", d["statusName"]
     return "", "", ""
 
 
-LINK = {"pet": "pet", "np": "np", "cases": "cases", "insp": "insp"}
+LINK = {"pet": "pet", "np": "np", "cases": "cases", "insp": "insp", "pz": "pz"}
 
 
 async def next_step(kind: str, did: int, actor: dict | None = None):
@@ -182,6 +192,8 @@ async def _waiting() -> list[tuple[str, int, int]]:
         out.append(("cases", c["id"], c["updated"]))
     for i in await db.all("SELECT id, updated FROM inspections WHERE status IN ('head','sent')"):
         out.append(("insp", i["id"], i["updated"]))
+    for p in await db.all("SELECT id, signed FROM protocols WHERE status='wait'"):
+        out.append(("pz", p["id"], p["signed"]))
     return out
 
 
@@ -226,6 +238,7 @@ async def inbox(u: dict) -> list[dict]:
     import discipline
     import orders
     import petitions
+    import protocols
     items = []
 
     async def who(sid):
@@ -261,6 +274,9 @@ async def inbox(u: dict) -> list[dict]:
         if _can("insp", u, i):
             items.append({"kind": "Справа ВВБ", "no": i["regno"] or f"СП-{i['id']:04d}", "title": i["title"], "by": await who(i["author"]),
                           "since": i["updated"], "path": f"disc/insp/{i['id']}"})
+    for p in await protocols.to_approve(u):
+        items.append({"kind": "Протокол", "no": protocols.no(p), "title": f"Затримання: {p['data']['who']}", "by": await who(p["author"]),
+                      "since": p["signed"], "path": f"act/prot/{p['id']}"})
     r = None
     try:
         import api

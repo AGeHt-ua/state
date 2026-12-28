@@ -15,41 +15,41 @@ const LAW = [
 ];
 
 // фото з Discord: посилання беремо окремим запитом і пам'ятаємо на сеанс
-const urls = new Map();
+const urls = new Map(), LAZY = ":is(.car-img, .pz-shot img)[data-fid]:not([src])";  // картинки новин вантажить app.js
 async function loadImgs() {
-  for (const img of document.querySelectorAll("img.car-img[data-fid]:not([src])")) {
+  for (const img of document.querySelectorAll(LAZY)) {
     const fid = img.dataset.fid;
     img.src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";  // позначка «вже вантажиться»
     try {
       if (!urls.has(fid)) urls.set(fid, (await call(`/api/files/${encodeURIComponent(fid)}/url`)).url);
       img.src = urls.get(fid);
-    } catch (e) { img.closest(".car-pic")?.classList.add("none"); }
+    } catch (e) { img.closest(".car-pic")?.classList.add("none"); if (img.closest(".pz-shot")) img.remove(); }
   }
 }
-new MutationObserver(() => { if (document.querySelector("img.car-img[data-fid]:not([src])")) loadImgs(); })
+new MutationObserver(() => { if (document.querySelector(LAZY)) loadImgs(); })
   .observe(document.body, { childList: true, subtree: true });
 
 // фото для PDF / PNG: вирізаємо 16:9 «cover» і вбудовуємо як data: (html2canvas не вміє object-fit і чужі адреси без CORS)
 const printed = new Map();
-async function photoData(fid) {
-  if (printed.has(fid)) return printed.get(fid);
+S.photoData = async function photoData(fid, W = 960, H = 540) {
+  if (printed.has(fid + W)) return printed.get(fid + W);
   if (!urls.has(fid)) urls.set(fid, (await call(`/api/files/${encodeURIComponent(fid)}/url`)).url);
   const blob = await (await fetch(urls.get(fid), { mode: "cors" })).blob();
   const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(blob); });
-  const W = 960, H = 540, k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+  const k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const w = img.naturalWidth * k, h = img.naturalHeight * k;
   cv.getContext("2d").drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
   URL.revokeObjectURL(img.src);
   const data = cv.toDataURL("image/jpeg", 0.9);
-  printed.set(fid, data);
+  printed.set(fid + W, data);
   return data;
-}
+};
 async function printHtml(c) {
   let html = cert(c);
   for (const fid of [c.data.photo, ...(c.data.photos || [])].filter(Boolean)) {
     let src = "";
-    try { src = await photoData(fid); } catch (e) { console.warn("фото для PDF", e); }
+    try { src = await S.photoData(fid); } catch (e) { console.warn("фото для PDF", e); }
     html = html.split(`<img class="car-img" data-fid="${esc(fid)}" alt="">`).join(src ? `<img class="car-img" src="${src}" alt="">` : "");
   }
   return html;

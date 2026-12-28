@@ -286,6 +286,129 @@ class RightsTests(SovaCase):
         self.assertTrue(core.can_approve_rap(chief, r))
         self.assertFalse(core.can_approve_rap({**chief, "curator_ro": True}, r))
 
+    async def test_rejection_is_reported_as_saved_when_discord_is_down(self):
+        await self.user(1)
+        await self.user(2, rank=15, dept="lead")
+        act = await self.act(1, status="wait")
+        rap = await db.run("INSERT INTO raps(by_sid,dept,type,data,t) VALUES(1,'orv','vac','{}',?)", now_ms())
+        for url in (f"/api/acts/{act}/decision", f"/api/raps/{rap}/decision"):
+            r = await self.client.post(url, json={"decision": "rej", "note": "немає доказів"}, headers=await self.headers(2))
+            self.assertEqual((r.status, (await r.json())["status"]), (200, "rej"))
+
+
+
+class ProtocolTests(SovaCase):
+    DATA = {"place": "Vinewood", "who": "Іван Тест", "arts": ["263"], "desc": "Затримано на місці злочину зі зброєю.", "rights": True,
+            "video": "https://example.com/v", "decision": "short", "term": 5, "team": [2, 2, 1, 4], "photo": "abc"}
+
+    async def post(self, sid, url, body=None, status=200):
+        r = await self.client.post(url, json=body or {}, headers=await self.headers(sid))
+        out = await r.json()
+        self.assertEqual(r.status, status, out)
+        return out
+
+    async def points(self):
+        return [await core.week_points(s) for s in (1, 2, 4)]
+
+    async def signed(self, **extra):
+        for sid, rank, dept in ((1, 3, "orv"), (2, 3, "atc"), (3, 15, "lead"), (4, 3, "curator")):
+            await self.user(sid, rank, dept)
+        p = await self.post(1, "/api/protocols", {"data": {**self.DATA, "when": now_ms(), **extra}})
+        return await self.post(1, f"/api/protocols/{p['id']}/sign", {})
+
+    async def decide(self, p, sid=3, decision="ok", status=200, note="не видно обличчя"):
+        return await self.post(sid, f"/api/protocols/{p['id']}/{decision}", {"note": note} if decision == "rej" else {}, status)
+
+    async def test_points_come_only_with_the_approval_and_partners_get_one_less(self):
+        p = await self.signed()
+        self.assertEqual((p["data"]["team"], p["data"]["photo"], p["status"], p["act_id"]), ([2, 4], "abc", "wait", None))
+        self.assertEqual(await self.points(), [0, 0, 0])
+        p = await self.decide(p)
+        self.assertEqual((p["status"], p["actStatus"], p["approver"]["sid"]), ("signed", "ok", 3))
+        self.assertEqual(await self.points(), [3, 2, 0])   # куратору балів не буває
+        await self.decide(p, status=403)                   # вдруге не затвердити
+        await db.set_setting("coef", {"arrest": 6})
+        self.assertEqual(await self.points(), [6, 5, 0])
+
+    async def test_who_may_approve(self):
+        p = await self.signed()
+        for sid, rank, dept in ((10, 10, "orv"), (11, 11, "atc"), (12, 11, "orv"), (13, 12, "orv")):
+            await self.user(sid, rank, dept)
+        for sid in (1, 2, 10, 11):  # автор, напарник, керівник сектору, заступник іншого відділу
+            await self.decide(p, sid, status=403)
+        pend = lambda sid: self.client.get("/api/me", headers=sid)
+        self.assertEqual([(await (await pend(await self.headers(s))).json())["pending"]["prot"] for s in (10, 11, 12, 13, 3)], [0, 0, 1, 1, 1])
+        await self.decide(p, 12)
+
+    async def test_a_partner_cannot_approve(self):
+        await self.user(12, 12, "orv")
+        p = await self.signed(team=[12])
+        await self.decide(p, 12, status=403)
+        await self.decide(p, 3)
+
+    async def test_warrant_detention_gives_five_and_four(self):
+        await self.decide(await self.signed(basis="warrant", warrant="ОРД-1"))
+        self.assertEqual(await self.points(), [5, 4, 0])
+
+    async def test_void_takes_the_points_back_and_restore_needs_a_new_approval(self):
+        p = await self.decide(await self.signed())
+        await self.post(1, f"/api/protocols/{p['id']}/void", {"note": "помилка в даних"})
+        self.assertEqual(await self.points(), [0, 0, 0])
+        self.assertEqual((await self.post(3, f"/api/protocols/{p['id']}/restore"))["status"], "wait")
+        self.assertEqual(await self.points(), [0, 0, 0])
+        await self.decide(p)
+        self.assertEqual(await self.points(), [3, 2, 0])
+
+    async def test_rejected_protocol_is_corrected_and_sent_again(self):
+        p = await self.signed()
+        await self.decide(p, decision="rej", note="", status=400)
+        r = await self.decide(p, decision="rej")
+        self.assertEqual((r["status"], r["rejNote"], await self.points()), ("rej", "не видно обличчя", [0, 0, 0]))
+        await self.post(1, "/api/protocols", {"id": p["id"], "data": {**p["data"], "place": "Paleto"}})
+        self.assertEqual((await self.post(1, f"/api/protocols/{p['id']}/sign"))["status"], "wait")
+        await self.post(1, "/api/protocols", {"id": p["id"], "data": p["data"]}, 403)  # на затвердженні не редагують
+        await self.decide(p)
+        self.assertEqual(await self.points(), [3, 2, 0])
+
+    async def test_author_recalls_a_protocol_to_a_draft(self):
+        p = await self.signed()
+        self.assertEqual((await self.post(1, f"/api/protocols/{p['id']}/recall"))["status"], "draft")
+        await self.decide(p, status=403)
+
+    async def test_deleting_the_report_removes_partner_points(self):
+        p = await self.decide(await self.signed())
+        await self.post(3, f"/api/acts/{p['act_id']}/delete")
+        self.assertEqual(await self.points(), [0, 0, 0])
+
+    async def test_reviewer_gets_a_point_for_a_rejection_and_an_approval(self):
+        import review
+        await review.since()  # облік починається з першого виклику
+        p = await self.signed()
+        await self.decide(p, decision="rej")
+        await self.post(1, f"/api/protocols/{p['id']}/sign")
+        await self.decide(p)
+        self.assertEqual(sum(e["pts"] for e in await review.details(0, review.FAR) if e["sid"] == 3), 2)
+
+    async def test_detention_is_not_a_manual_report(self):
+        await self.user(1)
+        for kind in ("arrest", "warrant", "arrest_p"):
+            await self.post(1, "/api/acts", {"type": kind, "arts": ["263"], "evidence": "https://example.com/v"}, 400)
+        me = await (await self.client.get("/api/me", headers=await self.headers(1))).json()
+        self.assertFalse({"arrest", "warrant", "arrest_p", "warrant_p"} & set(me["allowedActs"]))
+
+    async def test_an_old_detention_is_registered_without_points(self):
+        p = await self.signed(when=now_ms() - 8 * core.DAY)
+        p = await self.decide(p)
+        self.assertEqual((p["status"], p["act_id"]), ("signed", None))
+        self.assertEqual(await self.points(), [0, 0, 0])
+
+    async def test_registry_hides_other_departments_and_drafts(self):
+        await self.signed()
+        await self.user(5, 3, "deb")
+        seen = lambda sid: self.client.get("/api/protocols", headers=sid)
+        self.assertEqual((await (await seen(await self.headers(1))).json())["items"][0]["status"], "wait")
+        self.assertEqual([len((await (await seen(await self.headers(s))).json())["items"]) for s in (1, 2, 3, 5)], [1, 1, 1, 0])
+
 
 class BonusTests(SovaCase):
     async def rows(self, **cfg):

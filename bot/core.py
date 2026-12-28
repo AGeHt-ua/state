@@ -50,14 +50,20 @@ ACTS = {  # id: (назва, бали, відділи або "all"/"instr", по
     "gov":       ("Оголошення в державну хвилю", 1, ["press"], False),
     "pr":        ("Брифінг або медіаматеріал", 3, ["press"], False),
     "other":     ("Інше (свій тип дії)", 1, "all", False),
+    "arrest_p":  ("Участь у затриманні (напарник)", 2, "all", False),
+    "warrant_p": ("Участь у затриманні за ОРД-АРЕШТ (напарник)", 4, "all", False),
 }
+# Затримання оформлюють лише протоколом (protocols.py): звіт автора з'являється, коли протокол
+# затверджено, а напарникам тоді ж зараховується «участь» — на 1 бал менше, ніж автору (coef).
+PZ_ACTS = {"arrest": "arrest_p", "warrant": "warrant_p"}
 # «Інше»: виконавець сам описує дію, а бали (1–6) ставить той, хто перевіряє звіт.
 # Оцінка зберігається в qty при коефіцієнті 1 — тож тижневі бали, премії й підвищення рахуються як завжди.
 OTHER, OTHER_MAX = "other", 6
 BUILTIN_ACTS = dict(ACTS)
 # Пункти звітів, додані в адмін-панелі (налаштування «acts_custom»): {key: {n, p, d, art, off}}.
 # Вони вливаються прямо в ACTS. off=True — пункт видалено, але старі звіти з ним ще є: назва лишається, нові звіти не подаються.
-ACTS_OFF: set[str] = {OTHER}  # «Інше» прибрано (2026-12-03): нові звіти не подаються, старі лишаються й перевіряються як були
+ACTS_NEVER = {OTHER, *PZ_ACTS.values()}  # ніколи не обирають ні у звіті, ні в завданнях
+ACTS_OFF: set[str] = set(ACTS_NEVER)  # «Інше» прибрано (2026-12-03): нові звіти не подаються, старі лишаються й перевіряються як були
 ACT_DEPTS = ("orv", "deb", "atc", "alpha", "vvb", "vkpp", "academy", "press", "lead")
 
 
@@ -66,7 +72,7 @@ async def load_custom_acts():
     for k in [k for k in ACTS if k not in BUILTIN_ACTS]:
         del ACTS[k]
     ACTS_OFF.clear()
-    ACTS_OFF.add(OTHER)
+    ACTS_OFF.update(ACTS_NEVER)
     for k, v in custom.items():
         if k in BUILTIN_ACTS:
             continue
@@ -126,7 +132,7 @@ def has_role(u: dict, role_id: int) -> bool:
 
 
 def act_allowed(u: dict, act_id: str) -> bool:
-    if act_id not in ACTS or act_id in ACTS_OFF:
+    if act_id not in ACTS or act_id in ACTS_OFF or act_id in PZ_ACTS:
         return False
     _, _, depts, _ = ACTS[act_id]
     if u["rank"] == 1:
@@ -142,7 +148,8 @@ def act_allowed(u: dict, act_id: str) -> bool:
 
 async def coef() -> dict:
     saved = await db.get_setting("coef", {})
-    return {k: int(saved.get(k, v[1])) for k, v in ACTS.items()} | {OTHER: 1}
+    c = {k: int(saved.get(k, v[1])) for k, v in ACTS.items()} | {OTHER: 1}
+    return c | {p: max(0, c[a] - 1) for a, p in PZ_ACTS.items()}
 
 
 def act_name(a: dict) -> str:
@@ -1016,7 +1023,9 @@ async def _delete_doc(u: dict, kind: str, rid: int) -> dict:
         raise Fail("Видалити можна власний документ до погодження (або після відмови). Погоджені анулює лише керівництво СБУ.", 403)
     await db.run(f"UPDATE {table} SET status='deleted', reviewer=?, reviewed=? WHERE id=?", u["sid"], now_ms(), rid)
     if kind == "act":
-        for fid in json.loads(row["files"] or "[]"):
+        await db.run("UPDATE acts SET status='deleted', reviewer=?, reviewed=? WHERE parent=?", u["sid"], now_ms(), rid)  # бали напарників
+        shared = await db.one("SELECT id FROM protocols WHERE act_id=? AND status!='deleted'", rid)  # файли ще потрібні протоколу
+        for fid in [] if shared else json.loads(row["files"] or "[]"):
             try:
                 await delete_file(u, fid, force=True)
             except Fail:
@@ -1087,11 +1096,13 @@ async def post_log(ch_id, msg_id, no: str, what: str, subject: str, status: str,
 
 
 # ---------------------------------------------------------------- звіти
-async def create_act(u: dict, body: dict) -> dict:
+async def create_act(u: dict, body: dict, protocol: bool = False) -> dict:
     t = body.get("type")
     if u["dept"] in ("prosecutor", "curator"):
         raise Fail("Службові звіти подає особовий склад СБУ.", 403)
-    if t not in ACTS or not act_allowed(u, t):
+    if t in PZ_ACTS and not protocol:
+        raise Fail("Затримання оформлюється протоколом: Звіти → Протоколи затримання. Звіт і бали створяться автоматично.")
+    if t not in ACTS or not (protocol or act_allowed(u, t)):
         raise Fail("Цей тип дії недоступний для вашої посади або відділу.")
     ev = str(body.get("evidence", "")).strip()[:500]
     files = [f for f in body.get("files", []) if isinstance(f, str)][:10]
@@ -1113,7 +1124,7 @@ async def create_act(u: dict, body: dict) -> dict:
         when = int(body.get("t") or now_ms())
     except (TypeError, ValueError):
         when = now_ms()
-    if when < now_ms() - 7 * DAY:  # звіт «заднім числом» потрапив би в уже закритий тиждень (бали, премії)
+    if when < now_ms() - 7 * DAY and not protocol:  # звіт «заднім числом» потрапив би в уже закритий тиждень (бали, премії)
         raise Fail("Звіт подається не пізніше ніж через 7 діб після події.")
     import wtasks
     if wtasks.is_task_type(t):
@@ -1186,7 +1197,11 @@ async def notify_rejected(kind: str, row: dict, actor: dict):
     author = await user(row["by_sid"])
     if not author or not author.get("discord_id"):
         return
-    m = await member_of(author["discord_id"])
+    try:  # рішення вже в базі: збій Discord не повинен показувати його як помилку
+        m = await member_of(author["discord_id"])
+    except (Fail, discord.HTTPException):
+        log.exception("Автора не сповіщено про відмову: %s #%s", kind, row["id"])
+        return
     if not m:
         return
     what = act_name(row) if kind == "act" else RAP_TYPES.get(row["type"], "Рапорт")
@@ -1227,13 +1242,32 @@ async def decide_act(actor: dict, act_id: int, decision: str, score=None, note: 
     await wtasks.on_act(a)
     if decision == "ok":
         import tasks  # завдання тижня за звітами: могло виконатися
-        await tasks.on_act(a)
         import promo
-        try:
-            await promo.notify_if_ready(a["by_sid"])
-        except Exception:
-            log.exception("Повідомлення про підвищення")
+        for x in [a, *await credit_team(a)]:
+            await tasks.on_act(x)
+            try:
+                await promo.notify_if_ready(x["by_sid"])
+            except Exception:
+                log.exception("Повідомлення про підвищення")
     return a
+
+
+async def credit_team(a: dict) -> list[dict]:
+    """Підтверджено звіт за протоколом затримання → напарникам із протоколу зараховується участь (на 1 бал менше)."""
+    pz = await db.one("SELECT * FROM protocols WHERE act_id=? AND status='signed'", a["id"]) if a["type"] in PZ_ACTS else None
+    if not pz:
+        return []
+    x, out = json.loads(pz["data"] or "{}"), []
+    for sid in dict.fromkeys(x.get("team") or []):
+        p = await user(sid)
+        if (not p or sid == a["by_sid"] or p["status"] in ("dismissed", "removed") or p["dept"] in ("prosecutor", "curator")
+                or await db.one("SELECT id FROM acts WHERE parent=? AND by_sid=? AND status!='deleted'", a["id"], sid)):
+            continue
+        rid = await db.run("INSERT INTO acts(by_sid,dept,type,qty,t,arts,subj,evidence,note,status,reviewer,reviewed,parent) VALUES(?,?,?,1,?,?,?,?,?,'ok',?,?,?)",
+                           sid, p["dept"], PZ_ACTS[a["type"]], a["t"], a["arts"], a["subj"], a["evidence"], f"Напарник за протоколом ПЗ-{pz['id']:04d}",
+                           a["reviewer"], a["reviewed"], a["id"])
+        out.append(await db.one("SELECT * FROM acts WHERE id=?", rid))
+    return out
 
 
 # ---------------------------------------------------------------- рапорти

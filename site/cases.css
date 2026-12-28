@@ -120,22 +120,32 @@
 .pdf-host>.pdf{width:733px!important;box-sizing:border-box!important;min-height:0!important;max-width:none!important;box-shadow:none!important;rotate:0deg!important;transform:none!important;margin:0!important}
 .pdf-host>.pdf.dark{background:#f3eee2!important;color:#231c12!important}
 /* службові звіти: записи журналу */
-.act-row{cursor:pointer;grid-template-columns:150px minmax(0,1fr) auto;background:linear-gradient(100deg,rgba(201,162,77,.06),transparent 40%),var(--panel)}
-.act-row::after{content:"";position:absolute;right:150px;top:50%;width:90px;height:90px;margin-top:-45px;background:url(sbu-logo.webp) center/contain no-repeat;opacity:.04;pointer-events:none}
-.act-row .doc-no{display:grid;gap:3px;align-content:start;padding:8px 10px;border:1px dashed var(--line2);border-left:3px solid var(--dc);background:rgba(0,0,0,.18)}
-.act-row .doc-no b::before{content:"СЛУЖБОВИЙ ЗВІТ";display:block;font:9px var(--mono);letter-spacing:.18em;color:var(--muted);margin-bottom:2px}
-.act-ds{font:700 10px var(--mono);font-style:normal;letter-spacing:.12em;color:var(--dc);text-transform:uppercase}
-.act-row:hover{border-color:rgba(201,162,77,.45)}
-.act-row:hover .doc-title{color:var(--gold2)}
+.act-list{gap:0;border:1px solid var(--line);border-radius:6px;background:var(--panel);overflow:hidden}
+.act-row{display:grid;grid-template-columns:128px minmax(0,1fr) auto;gap:4px 18px;align-items:center;padding:12px 18px;cursor:pointer}
+.act-row+.act-row{border-top:1px solid var(--line)}
+.act-row:hover{background:var(--gold-soft)}
+.ar-no{display:grid;gap:2px}.ar-no b{font-weight:500;font-size:13px}
+.ar-no span,.ar-end small{font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.ar-t{padding:0;border:0;background:none;color:var(--fg);font-size:15px;font-weight:600;text-align:left;cursor:pointer}
+.act-row:hover .ar-t{color:var(--gold2)}
+.ar-p{margin-left:10px;font-weight:600;color:var(--gold2);white-space:nowrap}
+.ar-main p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:3px 0 0;max-width:80ch;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.ar-main p b{font-weight:500;color:var(--fg)}
+.ar-main .files,.ar-x{margin-top:8px}.ar-x{display:flex;flex-wrap:wrap;gap:6px}
+.ar-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.ar-end:has(small){display:grid;gap:2px}
+.act-form{max-width:900px}.act-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.act-del{margin-top:4px;padding-top:14px;border-top:1px solid var(--line)}
 /* повна сторінка звіту */
 .act-page{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;align-items:start}
 .act-page .kd-wrap{display:flex;justify-content:center}
 .act-trail{position:sticky;top:90px}
+.act-trail .aud-it{grid-template-columns:minmax(0,1fr);gap:4px}.act-trail .aud-when{display:flex;gap:8px;align-items:baseline}.act-trail .aud-act{font:600 14px var(--body)}
 .act-kd .kd-title h2{font-size:24px}
-.act-stamp{position:absolute;right:56px;top:190px;font:700 18px var(--mono);letter-spacing:.16em;padding:6px 14px;border:4px double currentColor;rotate:-12deg;opacity:.85}
+.act-stamp{width:max-content;margin:14px 8px 14px auto;font:700 18px var(--mono);letter-spacing:.16em;padding:6px 14px;border:4px double currentColor;rotate:-8deg;opacity:.85}
 .act-stamp.ok{color:#24603a}.act-stamp.bad{color:#8e1d17}.act-stamp.wait{color:#1e4f8c}.act-stamp.mute{color:#6b6253}
 @media (max-width:1100px){.act-page{grid-template-columns:1fr}.act-trail{position:static}}
-@media (max-width:760px){.act-stamp{position:static;display:inline-block;margin-top:14px}.act-row{grid-template-columns:1fr}.act-row::after{display:none}.act-row .doc-side{justify-items:start;text-align:left}}
+@media (max-width:760px){.act-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 16px}.ar-no{display:flex;gap:10px;justify-content:space-between}.ar-end,.ar-end:has(small){display:flex;justify-content:flex-start}.ar-end .btn{flex:1}.act-form .form-grid{grid-template-columns:minmax(0,1fr)}}
 /* передача кейс-файлу іншому агенту */
 .kf-modal{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:rgba(3,5,9,.78)}
 .kf-tr{width:min(520px,100%);display:grid;gap:12px;border-top:3px solid var(--gold)}

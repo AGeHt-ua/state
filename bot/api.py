@@ -265,6 +265,7 @@ async def me(request):
         "pending": {
             "acts": len([a for a in await db.all("SELECT * FROM acts WHERE status='wait'") if core.can_approve_act(u, a)]),
             "raps": len([r for r in await db.all("SELECT * FROM raps WHERE status='wait'") if core.can_approve_rap(u, r)]),
+            "prot": len(await protocols.to_approve(u)),
             "hr": await hr_pending(u),
             "cases": await cases.pending(u),
             "disc": await disc_pending(u),
@@ -1104,7 +1105,7 @@ DOC_IMAGE_RIGHTS = {
     "act": lambda u, i: _row_ok("acts", i, lambda r: r["by_sid"] == u["sid"] or core.can_view_act(u, r)),
     "rap": lambda u, i: _row_ok("raps", i, lambda r: r["by_sid"] == u["sid"] or u["rank"] >= ov.P("docs_view_all") or core.can_approve_rap(u, r)),
     "ns": lambda u, i: _row_ok("discipline", i, lambda r: u["sid"] in (r["issued_by"], r["sid"]) or u["rank"] >= ov.P("docs_view_all")),  # і сам покараний (скарга)
-    "pz": lambda u, i: _row_ok("protocols", i, lambda r: r["author"] == u["sid"] or u["rank"] >= ov.P("docs_view_all") or core.lead_of(u, r["dept"])),
+    "pz": lambda u, i: _row_ok("protocols", i, lambda r: r["author"] == u["sid"] or u["rank"] >= ov.P("docs_view_all") or core.lead_of(u, r["dept"]) or protocols.is_approver(u, r)),
     "fin": lambda u, i: finance.can_view(u),
     "pet": lambda u, i: _pet_ok(u, i),
     "bn": lambda u, i: bonus.can_manage(u) or bonus.can_finalize(u) or bool(u.get("curator")),

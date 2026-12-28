@@ -279,7 +279,7 @@ S.detainView = async () => {
     ${changed && DET.canEdit ? `<div class="mm-alert warn">⚠ Після останньої редакції змінилось статей: ${changed}. Кроки з позначкою ⚠ варто перевірити й зберегти.</div>` : ""}
     ${st.check ? `<div class="mm-alert info">Виконано ${st.done.size} з ${DET.steps.length}. Позначки бачите лише ви й не зберігаються.</div>` : ""}
     <ol class="dt-steps">${DET.steps.map(stepView).join("")}</ol>
-    <p class="muted small">Оформити затримання: База даних → Протоколи затримання. Статті для оголошення — вкладка «Пам'ятка».</p></div>`;
+    <p class="muted small">Оформити затримання: Звіти → Протоколи затримання. Статті для оголошення — вкладка «Пам'ятка».</p></div>`;
 };
 
 const readEdit = () => document.querySelectorAll("[data-dt]").forEach((el) => {

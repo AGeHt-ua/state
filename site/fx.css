@@ -65,13 +65,8 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;op
 .side{background:linear-gradient(180deg,var(--bg2),var(--bg))}
 .side::after{content:"";position:absolute;top:0;right:0;width:1px;height:100%;background:linear-gradient(transparent,var(--dept),transparent);opacity:.5}
 .brand img{filter:drop-shadow(0 0 10px rgba(201,160,90,.3))}
-.me{position:relative;overflow:hidden}
-.me::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(226,192,127,.08) 50%,transparent 70%);translate:-100% 0;animation:sheen 6s ease-in-out infinite 1s}
 @keyframes sheen{0%,70%{translate:-100% 0}100%{translate:100% 0}}
-nav.nav :is(button,a){position:relative;transition:background .2s,color .2s,padding .2s}
-nav.nav :is(button,a):not(.soon):hover{padding-left:16px}
-nav.nav a.on{box-shadow:inset 3px 0 0 var(--dept),inset 60px 0 40px -40px color-mix(in srgb,var(--dept) 18%,transparent)}
-nav.nav a.on .ico{filter:drop-shadow(0 0 6px var(--dept))}
+nav.nav :is(button,a){transition:background .15s,color .15s}
 
 .fx-class{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 14px;margin:-1px 0 0;
   background:repeating-linear-gradient(-45deg,rgba(201,160,90,.08) 0 10px,transparent 10px 20px);border-bottom:1px solid var(--line);
@@ -79,8 +74,7 @@ nav.nav a.on .ico{filter:drop-shadow(0 0 6px var(--dept))}
 .fx-class .r{color:var(--muted);letter-spacing:.08em}
 .fx-class .live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px;box-shadow:0 0 8px var(--ok);animation:pulse 2s infinite}
 @keyframes pulse{50%{opacity:.35}}
-.fx-clock{font:500 13px var(--mono);color:var(--gold2);letter-spacing:.06em;padding:4px 10px;border:1px solid var(--line2);background:var(--bg2)}
-.top h2{text-shadow:0 0 22px color-mix(in srgb,var(--dept) 25%,transparent)}
+.fx-clock{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
 
 /* поява розділів і карток */
 .fx-in>*{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
@@ -112,7 +106,7 @@ table.t tr:hover td:first-child{box-shadow:inset 2px 0 0 var(--gold)}
 ::-webkit-scrollbar-thumb{background:var(--line2);border:2px solid var(--bg)}
 ::-webkit-scrollbar-thumb:hover{background:var(--gold)}
 
-@media (max-width:860px){.fx-class .r{display:none}.login::before,.login::after{width:700px;height:700px}}
+@media (max-width:860px){.fx-class{display:none}.login::before,.login::after{width:700px;height:700px}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
   .fx-boot,.fx-granted{display:none}

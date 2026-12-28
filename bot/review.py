@@ -1,7 +1,7 @@
 """Бали за перевірку документів для Заступника начальника відділу і вище (звання від 11).
 
 За кожне своє рішення (погодив, відхилив, повернув) керівник отримує бали:
-  • звіт, рапорт (кожна віза рапорту на переведення / розподіл), анкета кандидата (ВВБ і ВКПП), запит на допуск — 1 бал;
+  • звіт, протокол затримання, рапорт (кожна віза рапорту на переведення / розподіл), анкета кандидата (ВВБ і ВКПП), запит на допуск — 1 бал;
   • рішення по кейс-файлу — 2 бали.
 Рахуються лише рішення після запуску системи (налаштування «review_pts_since»), щоб накопичені бали й підвищення
 не змінились заднім числом. Бали додаються до тижневих (премії, рейтинг, статистика відділів) і до балів на підвищення.
@@ -39,7 +39,7 @@ async def details(t0: int, t1: int) -> list[dict]:
     def add(sid, pts, t, no, what):
         out.append({"sid": sid, "pts": pts, "t": int(t or 0), "no": no, "what": what})
 
-    for r in await db.all("SELECT id, reviewer, reviewed, status, by_sid FROM acts WHERE reviewer IS NOT NULL AND status IN ('ok','rej') "
+    for r in await db.all("SELECT id, reviewer, reviewed, status, by_sid FROM acts WHERE reviewer IS NOT NULL AND parent IS NULL AND status IN ('ok','rej') "
                           "AND reviewed>=? AND reviewed<?", t0, t1):
         add(r["reviewer"], DOC_PTS, r["reviewed"], f"ЗВТ-{r['id']:04d}", f"Звіт №{r['by_sid']}: {DECISION.get(r['status'], r['status'])}")
     q = ",".join("?" * len(STAGED_RAPS))
@@ -55,6 +55,10 @@ async def details(t0: int, t1: int) -> list[dict]:
         for h in json.loads(r["history"] or "[]"):
             if isinstance(h, dict) and h.get("action") in CASE_ACTIONS and h.get("sid") and t0 <= int(h.get("t") or 0) < t1:
                 add(h["sid"], CASE_PTS, h["t"], f"КФ-{r['id']:04d}", f"Кейс-файл: {DECISION.get(h['action'], h['action'])}")
+    for r in await db.all("SELECT id, author, history FROM protocols WHERE updated>=?", t0):
+        for h in json.loads(r["history"] or "[]"):  # затвердження зі звітом уже пораховано вище як рішення щодо звіту
+            if (h["action"] == "rej" or (h["action"] == "ok" and not h["note"])) and t0 <= int(h.get("t") or 0) < t1:
+                add(h["sid"], DOC_PTS, h["t"], f"ПЗ-{r['id']:04d}", f"Протокол затримання №{r['author']}: {DECISION[h['action']]}")
     # анкети й запити на допуск зберігають Discord ID того, хто вирішив
     sid_of = {str(u["discord_id"]): u["sid"] for u in await db.all("SELECT sid, discord_id FROM users WHERE discord_id IS NOT NULL")}
     rows = [(r["vvb_by"], r["vvb_t"], f"АНК-{r['id']:04d}", f"Анкета кандидата №{r['sid']}: розгляд ВВБ")

@@ -47,6 +47,24 @@ function toast(msg, bad) {
   setTimeout(() => d.remove(), 4000);
 }
 
+// власне віконце замість confirm/prompt. Повертає true (або текст, якщо задано reason) чи null, якщо передумали
+function ask(q, ok, { bad = true, reason } = {}) {
+  const [, title, more] = q.match(/^(.*?[?!.]|.*$)\s*(.*)$/s);
+  const d = document.createElement("dialog");
+  d.className = "ask"; d.setAttribute("aria-labelledby", "ask-h");
+  d.innerHTML = `<form method="dialog"><h3 id="ask-h">${esc(title)}</h3>${more ? `<p>${esc(more)}</p>` : ""}
+    ${reason ? '<textarea class="i" rows="4" maxlength="500" aria-label="Причина" autofocus></textarea><p class="err" role="alert"></p>' : ""}
+    <div class="acts"><button class="btn" type="button">Скасувати</button><button class="btn ${bad ? "danger" : "gold"}" value="ok">${esc(ok)}</button></div></form>`;
+  const text = d.querySelector("textarea");
+  d.querySelector("[type=button]").onclick = () => d.close();
+  d.querySelector("form").onsubmit = (e) => {
+    if (text && text.value.trim().length < 3) { e.preventDefault(); d.querySelector(".err").textContent = "Напишіть причину хоча б кількома словами."; text.focus(); }
+  };
+  document.body.append(d);
+  d.showModal();
+  return new Promise((res) => { d.onclose = () => { d.remove(); res(d.returnValue === "ok" ? (text ? text.value.trim() : true) : null); }; });
+}
+
 async function call(path, opts = {}) {
   const headers = Object.assign({}, opts.headers);
   if (TOKEN) headers.Authorization = "Bearer " + TOKEN;
@@ -236,11 +254,11 @@ const petShown = () => navOk(NAV.find((n) => n[0] === "pet"));
 const navOk = (n) => n[2](ME.me) && (ME.me.dept !== "prosecutor" || n[0] === "cases") && (n[0] === "admin" || (ME.modules || {})[n[0]] !== false);
 const navShown = () => NAV.filter((n) => navOk(n) && !(n[0] === "fin" && petShown()));
 const BANNER_TONE = { info: "📢", warn: "⚠", bad: "⛔", ok: "✅" };
-const TITLES = { home: "Службовий кабінет", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
+const TITLES = { home: "Головна", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
 
 function viewShell(inner) {
   const p = ME.pending || {};
-  const badge = { kb: p.exams, staff: p.orders, act: p.acts, rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: (p.pet || 0) + (petShown() ? p.fin || 0 : 0), tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
+  const badge = { kb: p.exams, staff: p.orders, act: (p.acts || 0) + (p.prot || 0), rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: (p.pet || 0) + (petShown() ? p.fin || 0 : 0), tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
   const dp = META.depts[ME.me.dept] || {};
   const c = dp.color || "#8a94a6";
   return `<div class="shell" style="--dept:${c}">
@@ -254,32 +272,31 @@ function viewShell(inner) {
       ${SOON.length && ME.me.dept !== "prosecutor" ? '<div class="sec">У розробці</div>' : ""}
       ${ME.me.dept === "prosecutor" ? "" : SOON.map((l) => `<button class="soon" disabled>${ico("soon")}<span>${l}</span></button>`).join("")}
     </nav>
-    <div class="side-foot"><button data-a="logout">Вийти із системи</button></div>
+    <div class="side-foot"><a class="tt-link" href="https://www.tiktok.com/@ng_sbu" target="_blank" rel="noopener" title="Офіційна медіасторінка СБУ в TikTok">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 3c.4 2.2 1.8 3.7 4 3.9v3.2c-1.5.1-2.8-.3-4-1.1v6.1c0 3.4-2.6 5.9-5.9 5.9S4.8 18.5 4.8 15.1c0-3.3 2.6-5.9 5.9-5.9.3 0 .7 0 1 .1v3.3a2.7 2.7 0 0 0-1-.2 2.7 2.7 0 1 0 2.7 2.7V3h3.2z"/></svg>
+          <span>Медіа СБУ</span></a>
+      <button data-a="logout">Вийти</button></div>
   </aside>
   <main class="main" style="--vc:${c}">
     <div class="fx-class"><span>ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</span><span class="r"><span class="live">ЗАХИЩЕНИЙ СЕАНС</span></span></div>
-    <header class="top"><div><div class="crumbs">СБУ / ${esc(META.depts[ME.me.dept].s)} / ${esc(TITLES[UI.view])}</div><h2>${esc(TITLES[UI.view])}</h2></div>
-      <div class="right"><span class="fx-clock" id="fx-clock"></span><a class="tt-link" href="https://www.tiktok.com/@ng_sbu" target="_blank" rel="noopener" title="Офіційна медіасторінка СБУ в TikTok">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 3c.4 2.2 1.8 3.7 4 3.9v3.2c-1.5.1-2.8-.3-4-1.1v6.1c0 3.4-2.6 5.9-5.9 5.9S4.8 18.5 4.8 15.1c0-3.3 2.6-5.9 5.9-5.9.3 0 .7 0 1 .1v3.3a2.7 2.7 0 0 0-1-.2 2.7 2.7 0 1 0 2.7 2.7V3h3.2z"/></svg>
-          <span>Медіа СБУ</span></a><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${navShown().map((n) => `<option value="${n[1]}">`).join("")}</datalist></form>
-        <span class="dbadge">${esc(META.depts[ME.me.dept].s)}</span><button class="btn sm" data-a="logout">Вийти</button></div></header>
+    <header class="top"><h2>${esc(TITLES[UI.view])}</h2>
+      <div class="right"><span class="fx-clock" id="fx-clock"></span><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${navShown().map((n) => `<option value="${n[1]}">`).join("")}</datalist></form></div></header>
     ${ME.curator ? '<div class="note cur-note">👁 Наглядовий режим куратора: перегляд усіх розділів СБУ. Зміни — лише в адмін-панелі та схвалення відомостей премій. На сайті вас не видно.</div>' : ""}
     ${ME.banner ? `<div class="site-banner t-${esc(ME.banner.tone)}"><b>${BANNER_TONE[ME.banner.tone] || "📢"}</b><span>${esc(ME.banner.text)}</span></div>` : ""}
     <section class="view" id="view">${inner}</section>
   </main></div>`;
 }
 
-const tabsBar = (key, items, def, extra) => `<div class="tabs">${items.map(([v, l, n]) => `<button class="tb ${tab(key, def) === v ? "on" : ""}" data-a="tab" data-k="${key}" data-v="${v}">${l}${n !== undefined ? `<span class="cnt">${n}</span>` : ""}</button>`).join("")}${extra || ""}</div>`;
+const TAB_IN = { protrev: "prot", protarc: "prot" };  // підвкладка → вкладка, яку підсвітити
+const tabsBar = (key, items, def, extra) => `<div class="tabs">${items.map(([v, l, n]) => `<button class="tb ${[tab(key, def), TAB_IN[tab(key, def)]].includes(v) ? "on" : ""}" data-a="tab" data-k="${key}" data-v="${v}">${l}${n !== undefined ? `<span class="cnt">${n}</span>` : ""}</button>`).join("")}${extra || ""}</div>`;
 const loading = '<div class="empty"><span class="spin"></span> Завантаження…</div>';
 const stChip = (s) => s === "ok" ? '<span class="chip ok">Підтверджено</span>' : s === "wait" ? '<span class="chip wait">На розгляді</span>' : '<span class="chip bad">Відхилено</span>';
 
 /* ---------------- головна ---------------- */
 const deptColor = (k) => (META.depts[k] || {}).color || "#e2c07f";
-const ring = (val, max, label) => {
-  const p = Math.max(0, Math.min(1, max ? val / max : 0)), r = 46, c = 2 * Math.PI * r;
-  return `<div class="ring"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="${r}" class="bg"/><circle cx="55" cy="55" r="${r}" class="fg" style="stroke-dasharray:${c};stroke-dashoffset:${c * (1 - p)}"/></svg>
-    <div><b class="num">${val}</b><span>${label}</span></div></div>`;
-};
+// службова драбина: 15 звань, наступна сходинка заповнюється балами до підвищення
+const ladder = (rank, part) => `<div class="hm-ladder" role="img" aria-label="Звання ${rank} з ${META.ranks.length}">${META.ranks.map((r, i) =>
+  `<i class="${i < rank ? "done" : ""}${i === rank - 1 ? " cur" : ""}" title="${i + 1}. ${esc(r.n)}">${i === rank && part ? `<b style="width:${Math.round(Math.min(1, part) * 100)}%"></b>` : ""}</i>`).join("")}</div>`;
 
 // Звірка посвідчення з ролями Discord: свіжі ролі → звання й відділ на сайті, службовий нікнейм
 async function verifyCard(btn, tries = 0) {
@@ -295,7 +312,7 @@ async function verifyCard(btn, tries = 0) {
     if (v.changed) { toast("Звання або підрозділ оновлено з Discord"); await refreshMe(); return render(); }
     const bad = v.items.filter((i) => !i.ok && !i.soft).length;
     box.className = `idcard-ver ${v.ok ? "ok" : "bad"}`;
-    box.innerHTML = `<span class="iv-st">${v.ok ? "✔ ЗВІРЕНО З DISCORD" : `✖ РОЗБІЖНОСТІ: ${bad}`}</span><span class="iv-t">${new Date(v.t).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</span>
+    box.innerHTML = `<span class="iv-st">${v.ok ? "✔ Звірено з Discord" : `✖ Розбіжності: ${bad}`}</span><span class="iv-t">${new Date(v.t).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</span>
       <button class="iv-btn" data-a="verify" title="Звірити ще раз">⟳</button>
       ${v.items.length ? `<ul>${v.items.map((i) => `<li class="${i.ok ? "ok" : i.soft ? "soft" : "no"}">${esc(i.t)}</li>`).join("")}</ul>` : ""}${v.why ? `<p>${esc(v.why)}</p>` : ""}`;
   } catch (e) { box.innerHTML = `<span class="iv-st">Звірка недоступна: ${esc(e.message)}</span>`; }
@@ -342,6 +359,7 @@ async function vHome() {
   const goal = Math.max(ME.pointsPrev, 20);
   const todo = [  // [іконка, адреса, підпис, кількість]
     pend.acts && ["act", "act/review", "Звіти на перевірку", pend.acts],
+    pend.prot && ["act", "act/protrev", "Протоколи на затвердження", pend.prot],
     pend.raps && ["rap", "rap/review", "Рапорти на розгляд", pend.raps],
     pend.orders && ["staff", "staff/appoint", "Накази на погодження", pend.orders],
     pend.cases && ["cases", "cases/todo", "Кейс-файли на погодженні", pend.cases],
@@ -352,84 +370,74 @@ async function vHome() {
     pend.hr && ["hr", "hr/cand", "Кадрові справи", pend.hr],
     pend.callsign && ["home", "", "Позивні на затвердження", pend.callsign],
   ].filter(Boolean);
-  const hour = KYIV.parts().h, greet = hour < 5 ? "Доброї ночі" : hour < 12 ? "Доброго ранку" : hour < 18 ? "Доброго дня" : "Доброго вечора";
-  const today = new Date().toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" });
   const pct = Math.min(100, Math.round(ME.points / goal * 100));
   window.SOVA.cache.acts = { ...(window.SOVA.cache.acts || {}), ...Object.fromEntries(acts.map((a) => [a.id, a])) };
-  const sec = (eyebrow, title, extra = "") => `<header class="hm-sh"><div><div class="eyebrow">${eyebrow}</div><h3>${title}</h3></div>${extra}</header>`;
-  return `<div class="home" style="--dc:${deptColor(me.dept)}">
-  <section class="hm-greet">
-    <img src="sbu-logo.webp" alt="" class="hm-logo">
-    <div class="hm-greet-t"><div class="eyebrow">Служба безпеки штату NG · Службовий кабінет</div>
-      <h2>${greet}, <span>${esc(me.name)}</span></h2>
-      <p>${esc(me.rankName)} · ${esc(d.n)} · ${today}</p></div>
-    <div class="hm-greet-k"><div><i>Цей тиждень</i><b class="num">${ME.points}</b><small>балів</small></div><div><i>Звання</i><b class="num">${me.rank}</b><small>з 15</small></div></div>
-  </section>
-
-  <section class="hm-hero">
-    <div class="idcard">
-      <div class="idcard-top"><img src="sbu-logo.webp" alt="" width="54" height="54"><div><b>СЛУЖБА БЕЗПЕКИ ШТАТУ NG</b><span>Службове посвідчення</span></div></div>
-      <div class="idcard-body">
-        <div class="idcard-name">${esc(me.name)}</div>
-        <dl><dt>Звання</dt><dd>${esc(me.rankName)}</dd><dt>Підрозділ</dt><dd>${esc(d.n)}</dd><dt>Жетон</dt><dd class="mono">${me.sid}</dd><dt>На званні з</dt><dd>${fmtDT(me.since)}</dd></dl>
-      </div>
-      <div class="idcard-foot"><span class="mono">SBU-NG · ${String(me.sid).padStart(8, "0")}</span><span class="idcard-rank">${me.rank}<small>/15</small></span></div>
-      ${(ME.gameBadges || []).length ? `<div class="idcard-badges">${ME.gameBadges.map((b) => `<span title="Тренажери СБУ">${b.icon} ${esc(b.t)}</span>`).join("")}</div>` : ""}
-      <div class="idcard-ver" id="idver"><span class="iv-st">⟳ Звіряю з Discord…</span></div>
-    </div>
-    <div class="hm-kpi">
-      ${sec("Показники служби", "Поточний тиждень", `<button class="btn sm gold" data-a="mystats">📊 Детальна статистика</button>`)}
-      <div class="hm-kpi-body">
-        ${ring(ME.points, goal, "балів за тиждень")}
-        <div class="hm-tiles">
-          <div><i>Минулий тиждень</i><b class="num">${ME.pointsPrev}</b><small>балів</small></div>
-          <div><i>За весь час</i><b class="num">${ME.pointsAll ?? "—"}</b><small>звітів підтверджено: ${ME.actsOk ?? okN}</small></div>
-          <div class="${wait ? "warn" : ""}"><i>На перевірці</i><b class="num">${wait}</b><small>${wait ? "очікують керівника" : "черга порожня"}</small></div>
-          <div><i>До підвищення</i><b class="num">${pc && pc.need !== undefined ? `${pc.points}<em>/${pc.need}</em>` : "—"}</b><small>${pc ? `до «${esc(pc.name)}»` : "найвище звання"}</small></div>
-        </div>
-      </div>
-      <div class="hm-goal"><span>Мета тижня — ${goal} балів${ME.pointsPrev > 20 ? " (як минулого тижня)" : ""}</span><div class="hm-bar"><b style="width:${pct}%"></b></div><em>${pct}%</em></div>
-    </div>
-  </section>
-
-  ${inbox.length ? `<section class="hm-inbox"><div class="hm-todo-h"><span class="hm-dot"></span>Чекає мене · ${inbox.length}</div>
-    <div class="ib-list">${inbox.map((x) => `<button class="ib-it" data-a="goto" data-path="${esc(x.path)}">
+  const sec = (title, extra = "") => `<header class="hm-sh"><h3>${title}</h3>${extra}</header>`;
+  const step = pc && (pc.need ? pc.points / pc.need : (pc.items.find((i) => i.pct !== undefined) || {}).pct);
+  const inboxRow = (x) => `<button class="ib-it" data-a="goto" data-path="${esc(x.path)}">
       <span class="ib-kind">${esc(x.kind)}</span><b class="mono">${esc(x.no)}</b><span class="ib-t">${esc(x.title || "")}${x.by ? ` · <i>${esc(x.by)}</i>` : ""}</span>
-      <span class="ib-age ${Date.now() - x.since > 864e5 ? "old" : ""}">${ago(x.since)}</span></button>`).join("")}</div></section>` : ""}
-  ${todo.length ? `<section class="hm-todo"><div class="hm-todo-h"><span class="hm-dot"></span>Потребує вашого рішення</div><div class="hm-todo-row">
-    ${todo.map(([v, path, l, n]) => `<button class="hm-todo-it" data-a="${v === "home" ? "csgo" : "goto"}" data-path="${path}">${ico(v === "home" ? "staff" : v)}<span>${l}</span><b class="num">${n}</b></button>`).join("")}</div></section>` : ""}
+      <span class="ib-age ${Date.now() - x.since > 864e5 ? "old" : ""}">${ago(x.since)}</span></button>`;
+  return `<div class="home" style="--dc:${deptColor(me.dept)}">
+  <section class="hm-id">
+    <img src="sbu-logo.webp" alt="" width="84" height="84" class="hm-logo">
+    <div class="hm-who">
+      <h3>${esc(me.name)}</h3>
+      <p>${esc(me.rankName)}, ${esc(d.n)}</p>
+      <dl><div><dt>Жетон</dt><dd>${me.sid}</dd></div><div><dt>На званні з</dt><dd>${fmtDT(me.since)}</dd></div></dl>
+      ${(ME.gameBadges || []).length ? `<div class="hm-badges">${ME.gameBadges.map((b) => `<span title="Тренажери СБУ">${b.icon} ${esc(b.t)}</span>`).join("")}</div>` : ""}
+      <div class="idcard-ver" id="idver"><span class="iv-st">Звіряю з Discord…</span></div>
+    </div>
+    <div class="hm-week">
+      <p><b class="num">${ME.points}</b> балів цього тижня</p>
+      <div class="hm-bar" role="progressbar" aria-label="Мета тижня" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="width:${pct}%"></b></div>
+      <small>Мета ${goal}${ME.pointsPrev > 20 ? ", як минулого тижня" : ""}</small>
+      <button class="btn sm" data-a="mystats">Моя статистика</button>
+    </div>
+    <div class="hm-career">
+      <div class="hm-career-t"><span>Звання ${me.rank} з ${META.ranks.length}</span><span>${pc ? `Далі ${esc(pc.name)}${pc.need !== undefined ? `: ${pc.points} з ${pc.need} балів` : ""}` : "Найвище звання у відомстві"}</span></div>
+      ${ladder(me.rank, step)}
+    </div>
+    <dl class="hm-nums">
+      <div><dt>Минулий тиждень</dt><dd>${ME.pointsPrev}</dd></div>
+      <div><dt>Балів за весь час</dt><dd>${ME.pointsAll ?? "—"}</dd></div>
+      <div><dt>Підтверджено звітів</dt><dd>${ME.actsOk ?? okN}</dd></div>
+      <div class="${wait ? "warn" : ""}"><dt>Чекають на перевірку</dt><dd>${wait}</dd></div>
+    </dl>
+  </section>
 
-  ${(ME.modules || {}).news === false ? "" : newsCard(newsData)}
+  ${todo.length || inbox.length ? `<section class="hm-panel hm-todo">${sec("Чекає вашого рішення")}<div class="hm-pbody">
+    ${todo.length ? `<div class="hm-todo-row">${todo.map(([v, path, l, n]) => `<button class="hm-todo-it" data-a="${v === "home" ? "csgo" : "goto"}" data-path="${path}">${ico(v === "home" ? "staff" : v)}<span>${l}</span><b class="num">${n}</b></button>`).join("")}</div>` : ""}
+    ${inbox.length ? `<div class="ib-list">${inbox.slice(0, 5).map(inboxRow).join("")}</div>` : ""}
+    ${inbox.length > 5 ? `<details><summary>Показати ще ${inbox.length - 5}</summary><div class="ib-list">${inbox.slice(5).map(inboxRow).join("")}</div></details>` : ""}</div></section>` : ""}
 
-  <div class="hm-grid">
-    <section class="hm-panel">${sec("Кар'єра", "Наступне звання", pc ? `<span class="chip ${pc.eligible ? "ok" : "wait"}">${pc.eligible ? "Можна подати рапорт" : "Умови ще не виконано"}</span>` : "")}
-      <div class="hm-pbody">${pc ? `<div class="promo"><span class="from">${esc(me.rankName)}</span><i></i><span class="to">${esc(pc.name)}</span></div>
-        ${pc.need !== undefined ? `<div class="promo-pts"><b class="num">${pc.points}</b><span>/ ${pc.need} балів на званні (для підвищення)</span>${pc.points > pc.need ? `<em>+${pc.points - pc.need} перейде далі</em>` : ""}</div>` : ""}
-        ${(pc.items.find((i) => i.pct !== undefined)) ? `<div class="bar ${pc.items.find((i) => i.pct !== undefined).ok ? "ok" : ""}"><i style="width:${Math.round(pc.items.find((i) => i.pct !== undefined).pct * 100)}%"></i></div>` : ""}
+  <div class="hm-grid${pc ? "" : " solo"}">
+    ${pc ? `<section class="hm-panel">${sec("Наступне звання", `<span class="chip ${pc.eligible ? "ok" : "wait"}">${pc.eligible ? "Можна подати рапорт" : "Умови ще не виконано"}</span>`)}
+      <div class="hm-pbody"><p class="hm-next">${esc(pc.name)}${pc.need !== undefined && pc.points > pc.need ? `<em>+${pc.points - pc.need} балів перейде далі</em>` : ""}</p>
         <ul class="checklist">${pc.items.map((i) => `<li class="${i.ok ? "" : i.soft ? "soft" : "no"}">${esc(i.t)}</li>`).join("")}</ul>
-        <div><button class="btn ${pc.eligible ? "gold" : ""}" data-a="go" data-v="rap" data-tab="new" ${pc.eligible ? "" : "disabled"}>Подати рапорт на підвищення</button></div>`
-      : '<p class="muted">Найвище звання у відомстві.</p>'}</div>
-    </section>
-    <section class="hm-panel">${sec("Служба", "Швидкі дії")}
+        <div><button class="btn ${pc.eligible ? "gold" : ""}" data-a="go" data-v="rap" data-tab="new" ${pc.eligible ? "" : "disabled"}>Подати рапорт на підвищення</button></div></div>
+    </section>` : ""}
+    <section class="hm-panel">${sec("Швидкі дії")}
       <div class="hm-pbody"><div class="quick">
         <button data-a="go" data-v="act" data-tab="new">${ico("act")}<b>Звіт про дію</b><span>арешт, патруль, операція</span></button>
         <button data-a="go" data-v="rap" data-tab="new">${ico("rap")}<b>Рапорт</b><span>підвищення, відпустка, переведення</span></button>
         <button data-a="go" data-v="staff" data-tab="tree">${ico("staff")}<b>Штатна структура</b><span>хто є хто у відділах</span></button>
       </div>
-      <div class="do-line"><span class="eyebrow">Відіграш жетона</span><code>/do На поясі закріплений жетон на якому написано [СБУ] [${esc(d.s)}] [${me.sid}].</code></div></div>
+      <div class="do-line"><span>Відіграш жетона</span><code>/do На поясі закріплений жетон на якому написано [СБУ] [${esc(d.s)}] [${me.sid}].</code></div></div>
     </section>
   </div>
 
-  ${callsignCard(csData)}
+  ${(ME.modules || {}).news === false ? "" : newsCard(newsData)}
 
-  <section class="hm-panel hm-recent">${sec("Журнал", "Останні звіти", `<button class="btn sm gold" data-a="go" data-v="act" data-tab="new">+ Новий звіт</button>`)}
+  <section class="hm-panel hm-recent">${sec("Останні звіти", `<button class="btn sm gold" data-a="go" data-v="act" data-tab="new">+ Новий звіт</button>`)}
     ${acts.length ? `<div class="hm-acts">${acts.slice(0, 8).map((a) => `<button class="hm-act st-${a.status}" data-a="actopen" data-id="${a.id}" title="Відкрити звіт">
         <span class="hm-act-no mono">${docNo("ЗВТ", a.id)}</span><span class="hm-act-t">${esc(actName(a))}${a.type !== "other" && a.qty > 1 ? ` <i>×${a.qty}</i>` : ""}${a.rejNote ? `<small class="hm-act-rej">Причина: ${esc(a.rejNote)}</small>` : ""}</span>
         <span class="hm-act-d">${fmtDT(a.t)}</span><span class="hm-act-p">${a.type === "other" && a.status !== "ok" ? "" : "+"}${actPts(a)}</span>
-        <span class="hm-act-s">${stLabel[a.status] || a.status}</span></button>`).join("")}</div>
-      <div class="hm-more"><button class="btn sm" data-a="go" data-v="act" data-tab="mine">Усі мої звіти →</button></div>`
+        <span class="act-s">${stLabel[a.status] || a.status}</span></button>`).join("")}</div>
+      <div class="hm-more"><button class="btn sm" data-a="go" data-v="act" data-tab="mine">Усі мої звіти</button></div>`
       : '<div class="empty">Звітів ще немає. Додайте перший після зміни.</div>'}
   </section>
+
+  ${callsignCard(csData)}
   </div>`;
 }
 
@@ -463,8 +471,7 @@ function newsCard(N) {
   const by = (n) => `<div class="nw-by">${esc(n.author.rankName)} <b>${esc(n.author.name)}</b></div>`;
   const [lead, ...rest] = N.items;
   return `<section class="nw">
-    <header class="nw-head"><img src="sbu-logo.webp" alt="" class="nw-logo">
-      <div class="nw-ttl"><div class="eyebrow">Служба безпеки України · Прес-центр</div><h3>Інформаційний бюлетень</h3></div>
+    <header class="nw-head"><div class="nw-ttl"><h3>Інформаційний бюлетень</h3></div>
       <span class="sp"></span>${N.items.length ? `<span class="nw-count">${N.items.length} ${N.items.length === 1 ? "випуск" : N.items.length < 5 ? "випуски" : "випусків"}</span>` : ""}
       ${N.canPost && !UI.newsForm ? `<button class="btn sm gold" data-a="newsform">+ Новина</button>` : ""}</header>
     ${form}
@@ -580,25 +587,24 @@ const rapA4 = (r) => window.SOVA.a4(rapDoc(r), docNo("РАП", r.id), { date: fm
 async function actImage(id) { try { const a = await call(`/api/acts/${id}`); return await window.SOVA.docImage("act", id, actA4(a)); } catch (e) { console.warn(e); return false; } }
 async function rapImage(id) { try { const r = await call(`/api/raps/${id}`); return await window.SOVA.docImage("rap", id, rapA4(r)); } catch (e) { console.warn(e); return false; } }
 
+// картинка для Discord малюється довго: екран оновлюємо одразу, а картинки йдуть у фоні по одній
+let imgQ = Promise.resolve();
+const laterImage = (fn, id) => { imgQ = imgQ.then(() => fn(id)); };
+
 function actFeed(list, review) {
   window.SOVA.cache.acts = { ...(window.SOVA.cache.acts || {}), ...Object.fromEntries(list.map((a) => [a.id, a])) };
-  return `<div class="docs">${list.map((a) => {
-    const meta = META.acts[a.type] || { n: a.type, p: 0 };
-    const dp = META.depts[a.dept] || {};
-    return `<article class="doc act-row st-${a.status}" style="--dc:${dp.color || "#c9a24d"}" data-a="actopen" data-id="${a.id}" title="Відкрити звіт повністю">
-      <div class="doc-no"><b>${docNo("ЗВТ", a.id)}</b><span>${fmtDT(a.t)}</span><i class="act-ds">${esc(dp.s || "")}</i></div>
-      <div class="doc-main">
-        ${review ? `<div class="doc-who">${who(a.by)} ${deptTag(a.dept)}</div>` : ""}
-        <div class="doc-title">${esc(actName(a))}${a.type !== "other" && a.qty > 1 ? ` <span class="muted">×${a.qty}</span>` : ""} <span class="pts">${a.type === "other" && a.status !== "ok" ? "" : "+"}${actPts(a)}</span></div>
-        ${a.subj ? `<div class="doc-line"><span>Фігурант</span>${esc(a.subj)}</div>` : ""}
-        ${a.arts.length ? `<div class="art-list">${a.arts.map((n) => `<span class="art">ст. ${esc(n)}</span>`).join("")}</div>` : ""}
-        ${a.note ? `<div class="doc-note">${esc(a.note)}</div>` : ""}
-        ${rejBox(a.rejNote)}
-        <div class="files"><button class="btn sm gold" data-a="actopen" data-id="${a.id}">📂 Відкрити звіт</button><button class="btn sm" data-a="actpdf" data-id="${a.id}">⬇ PDF</button>${safeUrl(a.evidence) ? `<a class="btn sm" href="${esc(safeUrl(a.evidence))}" target="_blank" rel="noopener">▶ Відкат</a>` : ""}${a.files.map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">📎 Файл ${i + 1}</button>`).join("")}</div>
-      </div>
-      <div class="doc-side">${review === "review"
+  return `<div class="docs act-list">${list.map((a) => {
+    const sub = [review && `<b>${esc((a.by || {}).name || "—")}</b>`, review && esc((META.depts[a.dept] || {}).s || ""), a.subj && `Фігурант: ${esc(a.subj)}`,
+      a.arts.length && `ст. ${a.arts.map(esc).join(", ")}`, a.note && esc(a.note)].filter(Boolean);
+    const files = (safeUrl(a.evidence) ? `<a class="btn sm" href="${esc(safeUrl(a.evidence))}" target="_blank" rel="noopener">Відкат</a>` : "")
+      + a.files.map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">Файл ${i + 1}</button>`).join("");
+    return `<article class="act-row st-${a.status}" data-a="actopen" data-id="${a.id}">
+      <div class="ar-no"><b class="mono">${docNo("ЗВТ", a.id)}</b><span>${fmtDT(a.t)}</span></div>
+      <div class="ar-main"><button class="ar-t" data-a="actopen" data-id="${a.id}">${esc(actName(a))}${a.type !== "other" && a.qty > 1 ? ` ×${a.qty}` : ""}</button><span class="ar-p">${a.type === "other" && a.status !== "ok" ? "" : "+"}${actPts(a)}</span>
+        ${sub.length ? `<p title="${esc([a.subj, a.note].filter(Boolean).join(". "))}">${sub.join(", ")}</p>` : ""}${rejBox(a.rejNote)}${files ? `<div class="files">${files}</div>` : ""}</div>
+      <div class="ar-end">${review === "review"
         ? `${scoreSel(a)}<button class="btn sm ok" data-a="actd" data-id="${a.id}" data-d="ok">Підтвердити</button><button class="btn sm bad" data-a="actd" data-id="${a.id}" data-d="rej">Відхилити</button>`
-        : `<span class="doc-stamp">${stLabel[a.status]}</span>${a.reviewer ? `<span class="muted small">${esc(a.reviewer.name)}</span>` : ""}${review ? "" : `${a.status === "wait" ? `<button class="btn sm" data-a="wd" data-k="acts" data-id="${a.id}">↩ Відкликати</button>` : ""}${["wait", "rej", "cancel"].includes(a.status) ? `<button class="btn sm bad" data-a="del" data-url="/api/acts/${a.id}/delete" data-q="Видалити документ? Його буде прибрано з кабінету, у журналі Discord лишиться запис.">🗑 Видалити</button>` : ""}`}`}</div>
+        : `<span class="act-s">${stLabel[a.status]}</span>${a.reviewer ? `<small>${esc(a.reviewer.name)}</small>` : ""}`}</div>
     </article>`;
   }).join("")}</div>`;
 }
@@ -609,14 +615,14 @@ async function vActView(id) {
   const ev = [[a.t, "Звіт складено й подано на перевірку", a.by]];
   if (a.reviewed) ev.push([a.reviewed, a.status === "ok" ? "Підтверджено, бали нараховано" : a.status === "rej" ? "Відхилено" : stLabel[a.status], a.reviewer, a.rejNote]);
   return `<div class="kd-bar"><button class="btn" data-a="actback">← До звітів</button><span class="sp"></span>
-      <button class="btn" data-a="actpdf" data-id="${a.id}">⬇ PDF</button>${window.SOVA.docImgBtn("act", a.id)}
+      <button class="btn" data-a="actpdf" data-id="${a.id}">PDF</button>${window.SOVA.docImgBtn("act", a.id)}
       ${a.canDecide ? `${scoreSel(a)}<button class="btn ok" data-a="actd" data-id="${a.id}" data-d="ok">Підтвердити</button><button class="btn bad" data-a="actd" data-id="${a.id}" data-d="rej">Відхилити</button>` : ""}
-      ${a.mine && a.status === "wait" ? `<button class="btn" data-a="wd" data-k="acts" data-id="${a.id}">↩ Відкликати</button>` : ""}
-      ${a.mine && ["wait", "rej", "cancel"].includes(a.status) ? `<button class="btn bad" data-a="del" data-url="/api/acts/${a.id}/delete" data-q="Видалити звіт?">🗑 Видалити</button>` : ""}</div>
+      ${a.mine && a.status === "wait" ? `<button class="btn" data-a="wd" data-k="acts" data-id="${a.id}">Відкликати</button>` : ""}</div>
     <div class="act-page"><div class="kd-wrap">${actDoc(a)}</div>
       <aside class="card act-trail"><header><h3>Рух документа</h3></header>${rejBox(a.rejNote)}<div class="aud">${ev.map(([t, l, u, note]) => `<div class="aud-it k-${l.startsWith("Відхил") ? "down" : "in"}"><i></i>
         <div class="aud-when"><b>${new Date(t).toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit" })}</b><span>${new Date(t).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}</span></div>
-        <div class="aud-body"><div class="aud-act">${esc(l)}</div><div class="aud-who">${u ? `<b>${esc(u.name)}</b> · ${esc(u.rankName || "")}` : ""}${note ? ` · «${esc(note)}»` : ""}</div></div></div>`).join("")}</div></aside></div>`;
+        <div class="aud-body"><div class="aud-act">${esc(l)}</div><div class="aud-who">${u ? `<b>${esc(u.name)}</b> · ${esc(u.rankName || "")}` : ""}${note ? ` · «${esc(note)}»` : ""}</div></div></div>`).join("")}</div>
+        ${a.mine && ["wait", "rej", "cancel"].includes(a.status) ? `<div class="act-del"><button class="btn sm bad" data-a="del" data-url="/api/acts/${a.id}/delete" data-q="Видалити звіт? Його буде прибрано з кабінету, у журналі Discord лишиться запис.">Видалити звіт</button></div>` : ""}</aside></div>`;
 }
 
 async function vAct() {
@@ -624,23 +630,24 @@ async function vAct() {
   const canRev = ME.me.rank >= 8;
   const canJournal = ME.me.rank >= 8 || !!(ME.hr && ME.hr.vkpp);
   const t = tab("act", "mine");
-  const head = tabsBar("act", [["mine", "Мої звіти"], ["new", "Новий звіт"], ...(canRev ? [["review", "На перевірку", ME.pending.acts || 0]] : []), ...(canJournal ? [["journal", "Журнал підрозділів"]] : [])], "mine");
+  const head = tabsBar("act", [["mine", "Мої звіти"], ["new", "Новий звіт"], ...(canRev ? [["review", "На перевірку", ME.pending.acts || 0]] : []), ...(canJournal ? [["journal", "Журнал підрозділів"]] : []), ["prot", "Протоколи затримання", ME.pending.prot || undefined]], "mine");
+  if (/^prot/.test(t)) { const inner = await window.SOVA.protView(t); return window.SOVA.protRoute.get().length ? inner : head + inner; }
   if (t === "new") {
     const allowed = ME.allowedActs.map((k) => [k, META.acts[k]]);
-    return head + `<div class="card paper"><header class="paper-head"><div><div class="eyebrow">Служба безпеки штату NG · ${esc(META.depts[ME.me.dept].s)}</div><h3>СЛУЖБОВИЙ ЗВІТ</h3></div>
-        <div class="paper-no">ЗВТ-<span class="mono">нов.</span></div></header>
-      ${ME.me.rank === 1 ? '<p class="note warn">Стажер не проводить затримань самостійно (Положення про стажування, р. IV). Доступні патруль з наставником і навчання.</p>' : ""}
+    return head + `<div class="card act-form"><header><h3>Новий звіт</h3></header>
+      ${ME.me.rank === 1 ? '<p class="note warn">Стажер не проводить затримань самостійно (Положення про стажування, р. IV). Доступні патруль з наставником і навчання.</p>'
+        : '<p class="muted">Затримання оформлюють протоколом: звіт і бали створяться самі. <button class="btn sm" data-a="goto" data-path="act/prot/new">Новий протокол</button></p>'}
       <form data-f="act" class="form-grid">
         <label class="f"><span>Тип дії</span><select class="i" id="a-type">${allowed.map(([k, a]) => `<option value="${k}">${k === "other" ? `Інше (свій тип) · 1–${OTHER_MAX} б.` : `${esc(a.n)} · ${a.p} б.`}</option>`).join("")}</select></label>
-        <label class="f" id="a-custom-f" ${allowed[0] && allowed[0][0] === "other" ? "" : "hidden"}><span>Ваш тип дії</span><input class="i" id="a-custom" maxlength="100" placeholder="напр. Супровід інкасації"></label>
+        <label class="f wide" id="a-custom-f" ${allowed[0] && allowed[0][0] === "other" ? "" : "hidden"}><span>Ваш тип дії</span><input class="i" id="a-custom" maxlength="100" placeholder="напр. Супровід інкасації"></label>
         <label class="f"><span>Дата і час</span><input class="i" id="a-t" type="datetime-local" value="${localInput(Date.now())}"></label>
-        <label class="f" id="a-qty-f" ${allowed[0] && allowed[0][0] === "patrol" ? "" : "hidden"}><span>Кількість блоків патрулювання по 30 хв</span><input class="i" id="a-qty" type="number" min="1" max="12" value="1"></label>
+        <label class="f wide" id="a-qty-f" ${allowed[0] && allowed[0][0] === "patrol" ? "" : "hidden"}><span>Кількість блоків патрулювання по 30 хв</span><input class="i" id="a-qty" type="number" min="1" max="12" value="1"></label>
         <label class="f"><span>Статті КК (через кому)</span><input class="i mono" id="a-arts" placeholder="напр. 263, 342"></label>
         <label class="f"><span>Фігурант</span><input class="i" id="a-subj" placeholder="ім'я або «невстановлена особа»"></label>
         <label class="f"><span>Доказ: посилання на відкат</span><input class="i" id="a-ev" placeholder="https://..."></label>
+        ${window.SOVA.tagSelect('id="a-tag"', "")}
         <label class="f wide"><span>Скріни (до 5 файлів, зберігаються в Discord)</span><input class="i" id="a-files" type="file" accept="image/*,video/mp4,application/pdf" multiple></label>
         <label class="f wide"><span>Обставини</span><textarea class="i" id="a-note" placeholder="Що сталося, хто був у наряді"></textarea></label>
-        ${window.SOVA.tagSelect('id="a-tag"', "")}
         <div class="wide paper-sign"><span class="muted small">Звіт піде на перевірку керівнику; запис з'явиться в журналі відділу в Discord. Бали — після підтвердження.</span>
           <button class="btn gold" type="submit" id="a-btn">Надіслати на перевірку</button></div>
       </form></div>`;
@@ -677,32 +684,41 @@ function trVisas(r) {
 }
 
 function rapDesc(r) {
-  const d = r.data || {};
-  if (r.type === "promo") return `→ <b>${esc(META.ranks[d.to - 1] ? META.ranks[d.to - 1].n : d.to)}</b>`;
-  if (r.type === "vac") return `${d.days} діб${d.from ? " з " + esc(d.from) : ""}${d.reason ? " · " + esc(d.reason) : ""}`;
-  if (r.type === "assign") return `Академія → ${deptTag(d.to)}${d.reason ? " · " + esc(d.reason) : ""}${trVisas(r)}`;
-  if (r.type === "transfer") return `${deptTag(r.dept)} → ${deptTag(d.to)}${d.reason ? " · " + esc(d.reason) : ""}${trVisas(r)}${evTag(d)}`;
-  if (r.type === "refund") return `<b class="mono">$${(d.amount || 0).toLocaleString("uk-UA")}</b> · ${esc(d.reason || "")}${evTag(d)}`;
-  return esc(d.reason || "") + evTag(d);
+  const d = r.data || {}, why = d.reason ? esc(d.reason) : "";
+  return ({
+    promo: () => [`до звання «${esc(META.ranks[d.to - 1] ? META.ranks[d.to - 1].n : d.to)}»`],
+    vac: () => [`${esc(d.days)} діб${d.from ? " з " + esc(d.from.split("-").reverse().join(".")) : ""}`, why],
+    assign: () => [`Академія → ${esc((META.depts[d.to] || {}).s || "")}`, why],
+    transfer: () => [`${esc((META.depts[r.dept] || {}).s || "")} → ${esc((META.depts[d.to] || {}).s || "")}`, why],
+    refund: () => [`$${(d.amount || 0).toLocaleString("uk-UA")}`, why],
+  }[r.type] || (() => [why]))().filter(Boolean).join(", ");
 }
 // позначка «є докази» в списку рапортів
-const evTag = (d) => (d.files || []).length || d.evidence ? ` <span class="chip info">📎 доказів: ${(d.files || []).length + (d.evidence ? 1 : 0)}</span>` : "";
+const evTag = (d) => (d.files || []).length || d.evidence ? `<span class="chip info">Доказів: ${(d.files || []).length + (d.evidence ? 1 : 0)}</span>` : "";
 // докази в повному бланку рапорту: на екрані — кнопки, у PDF — перелік
 const rapEvidence = (d) => (d.files || []).length || d.evidence ? `<div class="rap-evd"><b>Додатки (докази):</b>
   ${d.evidence ? `<div class="mono small">▶ ${esc(d.evidence)}</div>` : ""}${(d.files || []).length ? `<div class="small">Файлів: ${d.files.length} (зберігаються в ЄІС «Сова»)</div>` : ""}
   <div class="files">${safeUrl(d.evidence) ? `<a class="btn sm" href="${esc(safeUrl(d.evidence))}" target="_blank" rel="noopener">▶ Відкрити відео</a>` : ""}${(d.files || []).map((f, i) => `<button class="btn sm" data-a="file" data-id="${esc(f)}">📎 Файл ${i + 1}</button>`).join("")}</div></div>` : "";
 
 // причина відмови: обов'язкова (бачить автор); null — передумали відхиляти
-function askReject(decision, what) {
-  if (decision === "ok") return "";
-  for (;;) {
-    const n = prompt(`Причина відмови — автор побачить її на сайті й у Discord.\nЧому відхиляєте ${what}?`, "");
-    if (n === null) return null;
-    if (n.trim().length >= 3) return n.trim();
-    toast("Вкажіть причину відмови (хоча б кілька слів)", 1);
-  }
-}
+const askReject = async (decision, what) => decision === "ok" ? "" : ask(`Чому відхиляєте ${what}? Автор побачить причину на сайті й у Discord.`, "Відхилити", { reason: true });
 const rejBox = (note) => note ? `<div class="rej-note"><b>Причина відмови:</b> ${esc(note)}</div>` : "";
+
+const RAP_ST = { ok: "Погоджено", rej: "Відмовлено", wait: "На розгляді", cancel: "Відкликано" };
+const rapName = (t) => { const n = (META.rapTypes[t] || "Рапорт").replace("Рапорт ", ""); return n[0].toUpperCase() + n.slice(1); };
+// рядок рапорту в списках: мої, на розгляд, архів
+function rapRow(r, scope) {
+  const sub = [scope && `<b>${esc((r.by || {}).name || "—")}</b>`, scope && esc((META.depts[r.dept] || {}).s || ""), rapDesc(r)].filter(Boolean).join(", ");
+  const extra = (["transfer", "assign"].includes(r.type) ? trVisas(r) : "") + evTag(r.data || {});
+  return `<article class="act-row st-${r.status}" data-a="rapopen" data-id="${r.id}">
+      <div class="ar-no"><b class="mono">${docNo("РАП", r.id)}</b><span>${fmtDT(r.t)}</span></div>
+      <div class="ar-main"><button class="ar-t" data-a="rapopen" data-id="${r.id}">${esc(rapName(r.type))}</button>${sub ? `<p>${sub}</p>` : ""}${extra ? `<div class="ar-x">${extra}</div>` : ""}${rejBox(r.rejNote)}</div>
+      <div class="ar-end">${scope === "review" && r.canDecide !== false
+        ? `<button class="btn sm ok" data-a="rapd" data-id="${r.id}" data-d="ok">Погодити</button><button class="btn sm bad" data-a="rapd" data-id="${r.id}" data-d="rej">Відмовити</button>`
+        : scope === "review" ? `<span class="act-s">Чекає візи</span><small>${esc(r.stageLabel || "іншої сторони")}</small>`
+        : `<span class="act-s">${RAP_ST[r.status] || ""}</span>${r.reviewer ? `<small>${esc(r.reviewer.name)}${scope && r.reviewed ? `, ${fmtDT(r.reviewed)}` : ""}</small>` : ""}`}</div>
+    </article>`;
+}
 
 const RAP_STAMP = { ok: ["ПОГОДЖЕНО", "ok"], rej: ["ВІДМОВЛЕНО", "bad"], wait: ["НА РОЗГЛЯДІ", "wait"], cancel: ["ВІДКЛИКАНО", "mute"] };
 async function vRapView(id) {
@@ -710,12 +726,12 @@ async function vRapView(id) {
   const a = r.by || { name: "—", rankName: "", sid: "" }, d = META.depts[r.dept] || {};
   const [sw, sc] = RAP_STAMP[r.status] || ["", ""];
   const bar = `<div class="kd-bar"><button class="btn" data-a="rapback">← До рапортів</button><span class="sp"></span>
-    <button class="btn" data-a="rappdf">⬇ PDF</button>${window.SOVA.docImgBtn("rap", r.id)}
+    <button class="btn" data-a="rappdf">PDF</button>${window.SOVA.docImgBtn("rap", r.id)}
     ${r.canDecide ? `<button class="btn ok" data-a="rapd" data-id="${r.id}" data-d="ok">Погодити</button><button class="btn bad" data-a="rapd" data-id="${r.id}" data-d="rej">Відмовити</button>` : ""}
-    ${r.mine && r.status === "wait" ? `<button class="btn" data-a="wd" data-k="raps" data-id="${r.id}">↩ Відкликати</button>` : ""}
-    ${r.mine && ["wait", "rej", "cancel"].includes(r.status) ? `<button class="btn bad" data-a="del" data-url="/api/raps/${r.id}/delete" data-q="Видалити рапорт?">🗑 Видалити</button>` : ""}</div>`;
+    ${r.mine && r.status === "wait" ? `<button class="btn" data-a="wd" data-k="raps" data-id="${r.id}">Відкликати</button>` : ""}</div>`;
   window.SOVA.cache.rap = r;
-  return bar + `<div class="rap-view">${rapDoc(r)}</div>`;
+  return bar + `<div class="rap-view">${rapDoc(r)}
+    ${r.mine && ["wait", "rej", "cancel"].includes(r.status) ? `<div class="act-del"><button class="btn sm bad" data-a="del" data-url="/api/raps/${r.id}/delete" data-q="Видалити рапорт? Його буде прибрано з кабінету, у журналі Discord лишиться запис.">Видалити рапорт</button></div>` : ""}</div>`;
 }
 function rapDoc(r) {
   const a = r.by || { name: "—", rankName: "", sid: "" }, d = META.depts[r.dept] || {};
@@ -749,16 +765,7 @@ async function vRap() {
   let list;
   try { list = await call("/api/raps" + (t === "review" ? "?scope=review" : "")); } catch (e) { return head + errBox(e); }
   if (!list.length) return head + `<div class="empty">${t === "review" ? "Немає рапортів на розгляд." : "Ви ще не подавали рапортів."}</div>`;
-  return head + `<div class="docs">${list.map((r) => `<article class="doc st-${r.status} clickable" data-a="rapopen" data-id="${r.id}" title="Відкрити рапорт">
-      <div class="doc-no"><b>${docNo("РАП", r.id)}</b><span>${fmtDT(r.t)}</span></div>
-      <div class="doc-main">${t === "review" ? `<div class="doc-who">${who(r.by)} ${deptTag(r.dept)}</div>` : ""}
-        <div class="doc-title">${esc(META.rapTypes[r.type])}</div><div class="doc-line">${rapDesc(r)}</div>${rejBox(r.rejNote)}</div>
-      <div class="doc-side">${t === "review" && r.canDecide === false
-        ? `<span class="doc-stamp">Чекає візи</span><span class="muted small">${esc(r.stageLabel || "іншої сторони")}</span>`
-        : t === "review"
-        ? `<button class="btn sm ok" data-a="rapd" data-id="${r.id}" data-d="ok">Погодити</button><button class="btn sm bad" data-a="rapd" data-id="${r.id}" data-d="rej">Відмовити</button>`
-        : `<span class="doc-stamp">${{ ok: "Погоджено", rej: "Відмовлено", wait: "На розгляді", cancel: "Відкликано" }[r.status]}</span>${r.reviewer ? `<span class="muted small">${esc(r.reviewer.name)}</span>` : ""}${r.status === "wait" ? `<button class="btn sm" data-a="wd" data-k="raps" data-id="${r.id}">↩ Відкликати</button>` : ""}${["wait", "rej", "cancel"].includes(r.status) ? `<button class="btn sm bad" data-a="del" data-url="/api/raps/${r.id}/delete" data-q="Видалити документ? Його буде прибрано з кабінету, у журналі Discord лишиться запис.">🗑 Видалити</button>` : ""}`}</div>
-    </article>`).join("")}</div>`;
+  return head + `<div class="docs act-list">${list.map((r) => rapRow(r, t === "review" ? t : "")).join("")}</div>`;
 }
 
 // Архів рапортів: розглянуті рапорти, які ви маєте право переглядати (керівництво — усі, начальники — своїх відділів, ВКПП)
@@ -778,26 +785,23 @@ async function rapArchive() {
       <label class="f"><span>Розглянуто з</span><input class="i" type="date" data-arc="from" value="${esc(f.from)}"></label>
       <label class="f"><span>по</span><input class="i" type="date" data-arc="to" value="${esc(f.to)}"></label>
       <button class="btn sm" data-a="arcreset">Скинути</button></div>
-    <p class="note">Знайдено: <b>${list.length}</b>${list.length >= 300 ? " (показано останні 300 — звузьте фільтр)" : ""} · погоджено ${n("ok")} · відмовлено ${n("rej")} · відкликано ${n("cancel")}${n("wait") ? ` · на розгляді ${n("wait")}` : ""}. Натисніть на рапорт, щоб відкрити його повністю або завантажити PDF.</p>`;
+    <p class="muted">Знайдено ${list.length}${list.length >= 300 ? " (показано останні 300, звузьте фільтр)" : ""}: погоджено ${n("ok")}, відмовлено ${n("rej")}, відкликано ${n("cancel")}${n("wait") ? `, на розгляді ${n("wait")}` : ""}.</p>`;
   if (!list.length) return bar + `<div class="empty">За цими фільтрами рапортів немає.</div>`;
-  const STAMP = { ok: "Погоджено", rej: "Відмовлено", wait: "На розгляді", cancel: "Відкликано" };
-  return bar + `<div class="docs">${list.map((r) => `<article class="doc st-${r.status} clickable" data-a="rapopen" data-id="${r.id}" title="Відкрити рапорт">
-      <div class="doc-no"><b>${docNo("РАП", r.id)}</b><span>${fmtDT(r.t)}</span></div>
-      <div class="doc-main"><div class="doc-who">${who(r.by)} ${deptTag(r.dept)}</div>
-        <div class="doc-title">${esc(META.rapTypes[r.type] || "Рапорт")}</div><div class="doc-line">${rapDesc(r)}</div>${rejBox(r.rejNote)}</div>
-      <div class="doc-side"><span class="doc-stamp">${STAMP[r.status] || ""}</span>${r.reviewer ? `<span class="muted small">${esc(r.reviewer.name)}</span>` : ""}${r.reviewed ? `<span class="muted small">${fmtDT(r.reviewed)}</span>` : ""}</div>
-    </article>`).join("")}</div>`;
+  return bar + `<div class="docs act-list">${list.map((r) => rapRow(r, "archive")).join("")}</div>`;
 }
 
 const RAP_ICONS = { refund: "M3 7h18v10H3zM7 12h.01M17 12h.01M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z", assign: "M12 3l8 4-8 4-8-4zM6 9.5V14c0 1.7 2.7 3 6 3s6-1.3 6-3V9.5M20 7v6", promo: "M12 4l6 6h-4v10h-4V10H6z", vac: "M4 20h16M7 20V9l5-5 5 5v11M10 14h4", dismiss: "M6 6l12 12M18 6L6 18", transfer: "M4 8h13l-3-3M20 16H7l3 3" };
 function rapForm() {
+  const academy = ME.me.dept === "academy";
+  const types = Object.keys(META.rapTypes).filter((k) => k === "promo" ? ME.promo : k === "assign" ? academy && ME.me.rank === 4 : !(k === "transfer" && academy));
+  if (!types.includes(UI.rapType)) UI.rapType = types[0];
   const t = UI.rapType;
   let body = "", ok = true;
   if (t === "promo") {
     const pc = ME.promo;
     ok = !!(pc && pc.eligible);
-    body = pc ? `<div class="promo"><span class="from">${esc(ME.me.rankName)}</span><i></i><span class="to">${esc(pc.name)}</span></div><ul class="checklist">${pc.items.map((i) => `<li class="${i.ok ? "" : i.soft ? "soft" : "no"}">${esc(i.t)}</li>`).join("")}</ul>
-      <p class="muted small" style="margin:0">До рапорту автоматично додаються бали на поточному званні й перелік підтверджених звітів. Надлишок балів перейде на наступне звання. Після погодження бот змінить роль звання в Discord.</p>` : '<p class="muted">Найвище звання.</p>';
+    body = `<div class="promo"><span class="from">${esc(ME.me.rankName)}</span><i></i><span class="to">${esc(pc.name)}</span></div><ul class="checklist">${pc.items.map((i) => `<li class="${i.ok ? "" : i.soft ? "soft" : "no"}">${esc(i.t)}</li>`).join("")}</ul>
+      <p class="muted small" style="margin:0">До рапорту автоматично додаються бали на поточному званні й перелік підтверджених звітів. Надлишок балів перейде на наступне звання. Після погодження бот змінить роль звання в Discord.</p>`;
   } else if (t === "vac") {
     body = `<div class="form-grid"><label class="f"><span>З дати</span><input class="i" type="date" id="r-from" value="${KYIV.date()}"></label>
       <label class="f"><span>Кількість діб (до 7, ст. 19 ТК)</span><input class="i" type="number" id="r-days" min="1" max="7" value="3"></label>
@@ -821,11 +825,10 @@ function rapForm() {
       <label class="f wide"><span>Обґрунтування</span><input class="i" id="r-reason"></label></div>
       <p class="note">Погодження: начальник вашого відділу → начальник відділу, куди переводитесь → Голова СБУ або заступник. Після останньої візи бот замінить роль відділу в Discord.</p>`;
   }
-  const academy = ME.me.dept === "academy";
-  return `<div class="rap-types">${Object.entries(META.rapTypes).filter(([k]) => k === "assign" ? academy && ME.me.rank === 4 : !(k === "transfer" && academy)).map(([k, n]) => `<button type="button" class="${k === t ? "on" : ""}" data-a="raptype" data-v="${k}">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${RAP_ICONS[k] || RAP_ICONS.promo}"/></svg><span>${esc(n)}</span></button>`).join("")}</div>
+  return `<div class="rap-types">${types.map((k) => `<button type="button" class="${k === t ? "on" : ""}" aria-pressed="${k === t}" data-a="raptype" data-v="${k}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${RAP_ICONS[k] || RAP_ICONS.promo}"/></svg><span>${esc(rapName(k))}</span></button>`).join("")}</div>
   <div class="grid2 rap-wrap">
-    <div class="card"><header><h3>${esc(META.rapTypes[t])}</h3></header><form data-f="rap" style="display:grid;gap:14px">${body}
+    <div class="card"><header><h3>${esc(rapName(t))}</h3></header><form data-f="rap" style="display:grid;gap:14px">${body}
       <fieldset class="rap-ev"><legend>Докази ${t === "refund" ? "(обов'язково)" : "(за потреби)"}</legend>
         <label class="f"><span>Посилання на відео / відкат</span><input class="i" id="r-ev" placeholder="https://…"></label>
         <label class="f"><span>Файли: скріни, чеки, PDF (до 5)</span><input class="i" id="r-files" type="file" multiple accept="image/*,video/mp4,application/pdf"></label></fieldset>
@@ -1064,8 +1067,9 @@ const ROUTES = {};
 const defRoute = (v) => ({ get: () => [UI.tabs[v]], set: (p) => { if (p[0]) UI.tabs[v] = p[0]; else delete UI.tabs[v]; } });
 const isId = (x) => /^\d+$/.test(x || "");
 ROUTES.home = { get: () => [], set: () => {} };
-ROUTES.act = { get: () => UI.actId ? [UI.actId] : [UI.tabs.act],
-  set: (p) => { UI.actId = isId(p[0]) ? +p[0] : null; if (!UI.actId) { if (p[0]) UI.tabs.act = p[0]; else delete UI.tabs.act; } } };
+ROUTES.act = { get: () => UI.actId ? [UI.actId] : /^prot/.test(UI.tabs.act) ? [UI.tabs.act, ...window.SOVA.protRoute.get()] : [UI.tabs.act],
+  set: (p) => { UI.actId = isId(p[0]) ? +p[0] : null; if (!UI.actId) { if (p[0]) UI.tabs.act = p[0]; else delete UI.tabs.act; }
+    window.SOVA.protRoute.set(/^prot/.test(p[0]) ? p.slice(1) : []); } };
 ROUTES.rap = { get: () => UI.rapId ? [UI.rapId] : UI.tabs.rap === "new" ? ["new", UI.rapType] : [UI.tabs.rap],
   set: (p) => { UI.rapId = isId(p[0]) ? +p[0] : null; if (!UI.rapId) { if (p[0]) UI.tabs.rap = p[0]; else delete UI.tabs.rap; } if (p[0] === "new" && p[1]) UI.rapType = p[1]; } };
 let fromHistory = false, lastPath = "", DIRTY = false;
@@ -1075,7 +1079,8 @@ function routePath() {
 }
 // розібрати адресу: розділ, його частини й відкритий у переглядачі файл
 function parseRoute(hash) {
-  const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const parts = (hash || "").replace(/^#\/kb\/prot/, "#/act/prot")  // старі посилання з Discord
+    .replace(/^#\/?/, "").split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   const fi = parts.indexOf("~");
   return { view: parts[0] || "home", parts: (fi >= 0 ? parts.slice(0, fi) : parts).slice(1), file: fi >= 0 ? parts[fi + 1] || null : null };
 }
@@ -1103,12 +1108,22 @@ function syncUrl() {
 // позиція прокрутки кожного запису історії — щоб «Назад» повертав на те саме місце
 history.scrollRestoration = "manual";  // інакше браузер після «Назад» перебиває її своєю
 let scrollT = 0;
+let sideY = null;  // null — прокрутку змінює сам сайт (перехід, нові дані), меню лишається на місці
+const holdSide = () => { sideY = null; setTimeout(() => { sideY ??= scrollY; }, 50); };
 addEventListener("scroll", () => {
+  const side = $(".side"), d = sideY === null ? 0 : scrollY - sideY;
+  if (side && d) {  // меню, вище за вікно, гортається разом зі сторінкою і доходить до краю не пізніше за неї
+    const page = d > 0 ? document.documentElement.scrollHeight - innerHeight - sideY : sideY;
+    const menu = d > 0 ? side.scrollHeight - side.clientHeight - side.scrollTop : side.scrollTop;
+    side.scrollTop += d * Math.max(1, page > 0 ? menu / page : 1);
+  }
+  sideY = scrollY;
   clearTimeout(scrollT);
   // поки вантажиться новий екран, адреса ще стара, а прокрутка вже скинута — не записуємо її старому екрану
   scrollT = setTimeout(() => { if (routePath() !== location.hash) return; try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {} }, 250);
 }, { passive: true });
 addEventListener("popstate", () => {
+  $("dialog.ask")?.close();
   if (!TOKEN || !ME) return;
   const was = parseRoute(lastPath), now = parseRoute(location.hash);
   const sameScreen = was.view === now.view && was.parts.join("/") === now.parts.join("/");
@@ -1225,6 +1240,7 @@ async function render(err) {
   if (!NAV.find((n) => n[0] === UI.view && navOk(n))) UI.view = (NAV.find(navOk) || ["home"])[0];
   const meP = Date.now() - meAt > ME_FRESH ? refreshMe() : null;  // не чекаємо: екран перемикається одразу
   const gen = ++RENDER_GEN;
+  holdSide();
   // та сама сторінка (дія над документом, фільтр) — показуємо попередній вміст і повертаємо прокрутку, а не «Завантаження…» зверху
   const same = !!$("#view") && LAST_PATH === routePath();
   const back = fromHistory ? (history.state && history.state.y) || 0 : null;  // «Назад» — на те саме місце
@@ -1251,7 +1267,7 @@ async function render(err) {
     if (UI.view === view && $("#view")) {
       const now = scrollY;  // поки їхали дані, людина могла прогорнути сторінку
       if (saved !== undefined) $("#view").dataset.quiet = "1";
-      $("#view").innerHTML = html;
+      $("#view").innerHTML = html; holdSide();
       if (same || saved !== undefined) scrollTo(0, now); else if (back !== null) scrollTo(0, back);
       // екрани з формами не запам'ятовуємо (чернетка, таймер іспиту); на головній форма другорядна — там вона лише вимкнена до оновлення
       if (view === "home" || !html.includes("<form")) PAGES.set(routePath(), html); else PAGES.delete(routePath());
@@ -1312,7 +1328,7 @@ async function checkUpdate() {
   try {
     const html = await (await fetch(`index.html?u=${Date.now()}`, { cache: "no-store" })).text();
     const live = assetVer(new DOMParser().parseFromString(html, "text/html")), mine = assetVer(document);
-    if (!live || !mine || live === mine) return;
+    if (!live || !mine || live === mine || $("dialog[open]")) return;
     if (!DIRTY) return location.reload();
     if (!updTold) { updTold = true; toast("Вийшло оновлення сайту: збережіть форму — і сторінка оновиться сама", 1); }
   } catch (e) {}
@@ -1325,7 +1341,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // номер документа → його адреса на сайті
-const DOC_PATHS = { "ЗВТ": "act/{}", "РАП": "rap/{}", "КФ": "cases/{}", "ПЗ": "kb/prot/{}", "КЛ": "fin/{}", "КЛП": "pet/{}", "ПВС": "pet/{}", "ЗВК": "fin/{}", "ВП": "bonus/{}",
+const DOC_PATHS = { "ЗВТ": "act/{}", "РАП": "rap/{}", "КФ": "cases/{}", "ПЗ": "act/prot/{}", "КЛ": "fin/{}", "КЛП": "pet/{}", "ПВС": "pet/{}", "ЗВК": "fin/{}", "ВП": "bonus/{}",
   "НС": "disc/journal", "НП": "staff/appoint", "НГ": "staff/orders", "АНК": "hr" };
 const LAT = { Z: "З", V: "В", T: "Т", R: "Р", A: "А", P: "П", K: "К", F: "Ф", L: "Л", N: "Н", S: "С", G: "Г", H: "Н", C: "С" };
 function docPath(q) {
@@ -1358,7 +1374,7 @@ const A = {
   newsmore: (b) => { UI.newsOpen = { ...(UI.newsOpen || {}), [b.dataset.id]: true }; render(); },
   newsimgclear: () => { UI.newsImg = null; const i = $("#nw-img"); if (i) i.value = ""; $("#nw-prev").hidden = true; $("#nw-img-x").hidden = true; $("#nw-img-name").textContent = "не обрано"; },
   newsdel: async (b) => {
-    if (!confirm("Видалити новину? Її буде прибрано й з Discord.")) return;
+    if (!await ask("Видалити новину? Її буде прибрано й з Discord.", "Видалити")) return;
     b.disabled = true;
     try { await call(`/api/news/${b.dataset.id}/delete`, { json: {} }); toast("Новину видалено"); render(); } catch (e) { toast(e.message, 1); b.disabled = false; }
   },
@@ -1366,14 +1382,14 @@ const A = {
   verify: (b) => verifyCard(b),
   csgo: () => document.getElementById("cs-card")?.scrollIntoView({ behavior: "smooth", block: "center" }),
   cswd: async (b) => {
-    if (!confirm("Відкликати заявку на позивний?")) return;
+    if (!await ask("Відкликати заявку на позивний?", "Відкликати")) return;
     b.disabled = true;
     try { await call(`/api/callsign/${b.dataset.id}/withdraw`, { json: {} }); toast("Заявку відкликано"); await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
   csdec: async (b) => {
     let note = "";
-    if (b.dataset.d === "rej") { note = prompt("Причина відмови (співробітник її побачить):", ""); if (note === null) return; }
+    if (b.dataset.d === "rej") { note = await ask("Чому відмовляєте у позивному? Співробітник побачить причину.", "Відмовити", { reason: true }); if (note === null) return; }
     b.disabled = true;
     try { await call(`/api/callsign/${b.dataset.id}/decide`, { json: { decision: b.dataset.d, note } }); toast(b.dataset.d === "ok" ? "Позивний затверджено — нікнейм змінено" : "Відмовлено"); await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
@@ -1389,10 +1405,10 @@ const A = {
   actd: async (b) => {
     const sel = document.getElementById(`act-score-${b.dataset.id}`);
     if (b.dataset.d === "ok" && sel && !sel.value) { sel.focus(); return toast(`Оберіть оцінку за звіт «Інше»: від 1 до ${OTHER_MAX} балів`, 1); }
-    const note = askReject(b.dataset.d, "звіт");
+    const note = await askReject(b.dataset.d, "звіт");
     if (note === null) return;
     b.disabled = true;
-    try { await call(`/api/acts/${b.dataset.id}/decision`, { json: { decision: b.dataset.d, score: sel ? +sel.value || null : null, note } }); toast(b.dataset.d === "ok" ? `Звіт підтверджено${sel ? ` · ${sel.value} б.` : ""}` : "Звіт відхилено"); await actImage(+b.dataset.id); await refreshMe(); render(); }
+    try { await call(`/api/acts/${b.dataset.id}/decision`, { json: { decision: b.dataset.d, score: sel ? +sel.value || null : null, note } }); toast(b.dataset.d === "ok" ? `Звіт підтверджено${sel ? ` · ${sel.value} б.` : ""}` : "Звіт відхилено"); laterImage(actImage, +b.dataset.id); await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
   candclaim: async (b) => {
@@ -1418,22 +1434,22 @@ const A = {
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
   del: async (b) => {
-    if (!confirm(b.dataset.q || "Видалити?")) return;
+    if (!await ask(b.dataset.q || "Видалити?", "Видалити")) return;
     b.disabled = true;
-    try { await call(b.dataset.url, { json: {} }); toast("Видалено"); UI.rapId = null; await refreshMe(); render(); }
+    try { await call(b.dataset.url, { json: {} }); toast("Видалено"); UI.rapId = UI.actId = null; await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
   wd: async (b) => {
-    if (!confirm(b.dataset.k === "acts" ? "Відкликати звіт з перевірки?" : "Відкликати рапорт з розгляду?")) return;
+    if (!await ask(b.dataset.k === "acts" ? "Відкликати звіт з перевірки?" : "Відкликати рапорт з розгляду?", "Відкликати")) return;
     b.disabled = true;
-    try { await call(`/api/${b.dataset.k}/${b.dataset.id}/withdraw`, { json: {} }); toast("Документ відкликано"); await (b.dataset.k === "acts" ? actImage : rapImage)(+b.dataset.id); await refreshMe(); render(); }
+    try { await call(`/api/${b.dataset.k}/${b.dataset.id}/withdraw`, { json: {} }); toast("Документ відкликано"); laterImage(b.dataset.k === "acts" ? actImage : rapImage, +b.dataset.id); await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
   rapd: async (b) => {
-    const note = askReject(b.dataset.d, "рапорт");
+    const note = await askReject(b.dataset.d, "рапорт");
     if (note === null) return;
     b.disabled = true;
-    try { await call(`/api/raps/${b.dataset.id}/decision`, { json: { decision: b.dataset.d, note } }); toast(b.dataset.d === "ok" ? "Рапорт погоджено. Бот оновив ролі й журнал аудиту" : "Рапорт відхилено"); await rapImage(+b.dataset.id); await refreshMe(); render(); }
+    try { await call(`/api/raps/${b.dataset.id}/decision`, { json: { decision: b.dataset.d, note } }); toast(b.dataset.d === "ok" ? "Рапорт погоджено. Бот оновив ролі й журнал аудиту" : "Рапорт відхилено"); laterImage(rapImage, +b.dataset.id); await refreshMe(); render(); }
     catch (e) { toast(e.message, 1); b.disabled = false; }
   },
 };
@@ -1487,7 +1503,7 @@ const F = {
         tag: $("#a-tag") ? $("#a-tag").value : "",
       } });
       toast("Звіт надіслано. Картка з'явилась у каналі відділу");
-      await actImage(r.id);
+      laterImage(actImage, r.id);
       UI.tabs.act = "mine";
       render();
     } catch (e) { toast(e.message, 1); btn.disabled = false; btn.textContent = "Надіслати на перевірку"; }
@@ -1501,7 +1517,7 @@ const F = {
       const r = await call("/api/raps", { json: { type: UI.rapType, reason: v("#r-reason"), days: +v("#r-days") || undefined, from: v("#r-from"), to: v("#r-to"),
         amount: v("#r-amount") || undefined, spent: v("#r-spent") || undefined, evidence: v("#r-ev"), files, tag: v("#r-tag") } });
       toast("Рапорт подано");
-      await rapImage(r.id);
+      laterImage(rapImage, r.id);
       UI.tabs.rap = "mine";
       await refreshMe();
       render();
@@ -1554,7 +1570,7 @@ async function switchRapType(t) {
 }
 
 // Спільні хелпери для модулів (cases.js)
-window.SOVA = { esc, fmtDT, call, toast, $, seal, isTop, uploadFiles, render, refreshMe, views: VIEWS, actions: A, forms: F, onNav: HOOKS, cache: {},
+window.SOVA = { esc, fmtDT, call, toast, ask, $, seal, isTop, uploadFiles, render, refreshMe, views: VIEWS, actions: A, forms: F, onNav: HOOKS, cache: {},
   ME: () => ME, META: () => META, routes: ROUTES, safeUrl, showFile, cached, setDirty: (v) => { DIRTY = !!v; }, snapshots: SNAP, reloadMeta: async () => { META = await call("/api/meta"); } };
 
 window.SOVA.docImageFns = Object.assign(window.SOVA.docImageFns || {}, { act: actImage, rap: rapImage });
