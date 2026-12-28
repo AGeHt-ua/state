@@ -257,7 +257,7 @@ async def inbox(u: dict) -> list[dict]:
         if orders.can_act(u, o):
             vs = [v.get("t") or 0 for v in json.loads(o.get("visas") or "[]") if isinstance(v, dict)]
             items.append({"kind": "Наказ", "no": f"НП-{o['id']:04d}", "title": orders.OTYPES.get(o.get("otype") or "appoint", ""),
-                          "by": await who(o["by_sid"]), "since": max([o["t"] or 0, *vs]), "path": "staff/appoint"})
+                          "by": await who(o["by_sid"]), "since": max([o["t"] or 0, *vs]), "path": f"orders/np/{o['id']}"})
     for c in await db.all("SELECT id, dept, author, status, data, updated FROM cases WHERE status IN ('head','mgmt','chief','prosecutor')"):
         if cases.can_decide(u, c):
             title = (json.loads(c["data"] or "{}") or {}).get("title", "")

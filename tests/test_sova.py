@@ -27,6 +27,8 @@ import bonus  # noqa: E402
 import config  # noqa: E402
 import core  # noqa: E402
 import discipline  # noqa: E402
+import docpost  # noqa: E402
+import notify  # noqa: E402
 import tunnel  # noqa: E402
 import weekly_xlsx  # noqa: E402
 import wtasks  # noqa: E402
@@ -438,6 +440,17 @@ class BonusTests(SovaCase):
         amounts = [r["amount"] for r in (await self.rows(limit=10000)).values()]
         self.assertLessEqual(sum(amounts), 10000)
         self.assertEqual(amounts, [3300] * 3)
+
+
+class OrderLinkTests(SovaCase):
+    async def test_discord_and_the_inbox_open_the_very_order(self):
+        chief = await self.user(1, rank=15, dept="lead")
+        await self.user(5, rank=6)
+        oid = await db.run("INSERT INTO orders(sid,kind,from_rank,to_rank,from_dept,to_dept,by_sid,t,status,otype,stage,route,visas) "
+                           "VALUES(5,'appoint',6,7,'orv','orv',9,?,'draft','promo','sign','sign','[]')", now_ms())
+        self.assertTrue(docpost.link("np", oid).endswith(f"/site/#/orders/np/{oid}"))
+        self.assertTrue(docpost.link("ng", 4).endswith("/site/#/orders/ng/4"))
+        self.assertEqual([x["path"] for x in await notify.inbox(chief) if x["kind"] == "Наказ"], [f"orders/np/{oid}"])
 
 
 if __name__ == "__main__":

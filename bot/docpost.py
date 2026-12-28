@@ -84,7 +84,7 @@ def concerns_field(e: discord.Embed, users: list[str], tag: str | None = None):
 
 
 # ---------------------------------------------------------------- кнопка «Відкрити в Сові»: адреса документа на сайті
-LINKS = {"act": "act/{}", "rap": "rap/{}", "np": "staff/appoint", "ng": "staff/orders", "ns": "disc/journal",
+LINKS = {"act": "act/{}", "rap": "rap/{}", "np": "orders/np/{}", "ng": "orders/ng/{}", "ns": "disc/journal",
          "pz": "act/prot/{}", "fin": "fin/{}", "bn": "bonus/{}", "cases": "cases/{}", "pet": "pet/{}", "insp": "disc/insp/{}"}
 
 

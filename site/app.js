@@ -218,6 +218,7 @@ const IC = {
   act: '<path d="M4 19V5m0 14h16M8 15l4-4 3 3 5-6"/>',
   rap: '<path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6"/>',
   staff: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.4 6-5.4s5.4 2 6 5.4M16 4.5a3 3 0 0 1 0 6M21 19c-.4-2.4-1.7-4-3.6-4.7"/>',
+  orders: '<path d="M6 3h9l4 4v6M6 3v18h6M15 3v4h4M9 10h6M9 14h3"/><circle cx="17" cy="17" r="3"/><path d="M15.5 19.5V23l1.5-1 1.5 1v-3.5"/>',
   audit: '<path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3"/>',
   hr: '<circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c.7-3.6 3.3-5.6 6.5-5.6 1.6 0 3 .5 4.1 1.4M15 18l2 2 4-4.5"/>',
   soon: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
@@ -237,6 +238,7 @@ const NAV = [  // [розділ, назва, кому видно, група м�
   ["pet", "Клопотання", () => !!(ME.pet && ME.pet.prepare), "Служба"],
   ["fin", "Клопотання Мінфіну", () => !!(ME.fin && ME.fin.view), "Служба"],
   ["staff", "Особовий склад", () => true, "Склад"],
+  ["orders", "Накази", () => true, "Склад"],
   ["bonus", "Премії", () => true, "Склад"],
   ["disc", "Дисципліна", () => true, "Склад"],
   ["kb", "База даних", () => true, "Навчання й довідка"],
@@ -254,11 +256,11 @@ const petShown = () => navOk(NAV.find((n) => n[0] === "pet"));
 const navOk = (n) => n[2](ME.me) && (ME.me.dept !== "prosecutor" || n[0] === "cases") && (n[0] === "admin" || (ME.modules || {})[n[0]] !== false);
 const navShown = () => NAV.filter((n) => navOk(n) && !(n[0] === "fin" && petShown()));
 const BANNER_TONE = { info: "📢", warn: "⚠", bad: "⛔", ok: "✅" };
-const TITLES = { home: "Головна", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
+const TITLES = { home: "Головна", act: "Звіти про діяльність", rap: "Рапорти", staff: "Особовий склад і штатна структура", orders: "Накази", audit: "Кадровий аудит", hr: "Кадри: кандидати й допуски", cases: "Кейс-файли", dept: "Статистика відділів", tasks: "Завдання тижня", bonus: "Премії", disc: "Дисципліна", kb: "База даних", admin: "Адмін-панель", fin: "Клопотання до Мінфіну", pet: "Клопотання", game: "Тренажери СБУ" };
 
 function viewShell(inner) {
   const p = ME.pending || {};
-  const badge = { kb: p.exams, staff: p.orders, act: (p.acts || 0) + (p.prot || 0), rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: (p.pet || 0) + (petShown() ? p.fin || 0 : 0), tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
+  const badge = { kb: p.exams, orders: p.orders, act: (p.acts || 0) + (p.prot || 0), rap: p.raps, hr: p.hr, cases: p.cases, fin: p.fin, pet: (p.pet || 0) + (petShown() ? p.fin || 0 : 0), tasks: p.tasks, disc: p.disc || (ME.disc && ME.disc.active) || 0 };
   const dp = META.depts[ME.me.dept] || {};
   const c = dp.color || "#8a94a6";
   return `<div class="shell" style="--dept:${c}">
@@ -361,7 +363,7 @@ async function vHome() {
     pend.acts && ["act", "act/review", "Звіти на перевірку", pend.acts],
     pend.prot && ["act", "act/protrev", "Протоколи на затвердження", pend.prot],
     pend.raps && ["rap", "rap/review", "Рапорти на розгляд", pend.raps],
-    pend.orders && ["staff", "staff/appoint", "Накази на погодження", pend.orders],
+    pend.orders && ["orders", "orders/act", "Накази на погодження", pend.orders],
     pend.cases && ["cases", "cases/todo", "Кейс-файли на погодженні", pend.cases],
     pend.disc && ["disc", "disc/journal", "Скарги й службові перевірки", pend.disc],
     pend.pet && ["pet", "pet/review", "Клопотання на погодження", pend.pet],
@@ -863,9 +865,7 @@ const person = (p) => `<div class="pp ${p.sid === ME.me.sid ? "me" : ""} ${p.sta
 async function vStaff() {
   const canList = ME.me.rank >= 8;
   const t = tab("staff", "tree");
-  const head = tabsBar("staff", [["tree", "Штатна структура"], ...(canList ? [["list", "Особовий склад"]] : []), ["orders", "Накази"], ...(ME.appoint ? [["appoint", "Призначення", ME.pending.orders || undefined]] : [])], "tree");
-  if (t === "appoint" && ME.appoint) return window.SOVA.appointView(head);
-  if (t === "orders") return window.SOVA.freeOrdersView(head);
+  const head = tabsBar("staff", [["tree", "Штатна структура"], ...(canList ? [["list", "Особовий склад"]] : [])], "tree");
   if (t === "list" && canList) {
     const list = await call("/api/staff");
     return head + `${ME.me.dept !== "lead" ? `<p class="note">Особовий склад вашого відділу: ${esc(ME.me.deptName)}.</p>` : ""}
@@ -1080,6 +1080,7 @@ function routePath() {
 // розібрати адресу: розділ, його частини й відкритий у переглядачі файл
 function parseRoute(hash) {
   const parts = (hash || "").replace(/^#\/kb\/prot/, "#/act/prot")  // старі посилання з Discord
+    .replace(/^#\/staff\/appoint(?=\/|$)/, "#/orders").replace(/^#\/staff\/orders(?=\/|$)/, "#/orders/ng")
     .replace(/^#\/?/, "").split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   const fi = parts.indexOf("~");
   return { view: parts[0] || "home", parts: (fi >= 0 ? parts.slice(0, fi) : parts).slice(1), file: fi >= 0 ? parts[fi + 1] || null : null };
@@ -1342,7 +1343,7 @@ document.addEventListener("visibilitychange", () => {
 
 // номер документа → його адреса на сайті
 const DOC_PATHS = { "ЗВТ": "act/{}", "РАП": "rap/{}", "КФ": "cases/{}", "ПЗ": "act/prot/{}", "КЛ": "fin/{}", "КЛП": "pet/{}", "ПВС": "pet/{}", "ЗВК": "fin/{}", "ВП": "bonus/{}",
-  "НС": "disc/journal", "НП": "staff/appoint", "НГ": "staff/orders", "АНК": "hr" };
+  "НС": "disc/journal", "НП": "orders/np/{}", "НГ": "orders/ng/{}", "АНК": "hr" };
 const LAT = { Z: "З", V: "В", T: "Т", R: "Р", A: "А", P: "П", K: "К", F: "Ф", L: "Л", N: "Н", S: "С", G: "Г", H: "Н", C: "С" };
 function docPath(q) {
   const m = String(q || "").trim().toUpperCase().replace(/[A-Z]/g, (c) => LAT[c] || c).match(/^([А-ЯІЇЄҐ]{2,3})[\s№#-]*0*(\d{1,6})$/);
@@ -1569,9 +1570,11 @@ async function switchRapType(t) {
   if (keep && $("#r-reason") && !$("#r-reason").value) { $("#r-reason").value = keep; DIRTY = true; }
 }
 
+// модуль сам змінив частину екрана (без render) — записати нову адресу
+const syncPath = () => { syncUrl(); LAST_PATH = routePath(); };
 // Спільні хелпери для модулів (cases.js)
 window.SOVA = { esc, fmtDT, call, toast, ask, $, seal, isTop, uploadFiles, render, refreshMe, views: VIEWS, actions: A, forms: F, onNav: HOOKS, cache: {},
-  ME: () => ME, META: () => META, routes: ROUTES, safeUrl, showFile, cached, setDirty: (v) => { DIRTY = !!v; }, snapshots: SNAP, reloadMeta: async () => { META = await call("/api/meta"); } };
+  ME: () => ME, META: () => META, routes: ROUTES, syncPath, safeUrl, showFile, cached, setDirty: (v) => { DIRTY = !!v; }, snapshots: SNAP, reloadMeta: async () => { META = await call("/api/meta"); } };
 
 window.SOVA.docImageFns = Object.assign(window.SOVA.docImageFns || {}, { act: actImage, rap: rapImage });
 // старт — коли підключено всі модулі (memo.js, kb.js…): швидка відповідь API не повинна випередити їх завантаження

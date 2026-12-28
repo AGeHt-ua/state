@@ -1,0 +1,107 @@
+/* Розділ «Накази»: канцелярія СБУ. Журнал ліворуч, документ зі штампом на освітленому столі праворуч. */
+
+/* ---------- шапка ---------- */
+.od-head{position:relative;overflow:hidden;display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 18px;align-items:center;padding:18px 22px;border:1px solid var(--line2);
+  background:radial-gradient(ellipse at 12% 0,rgba(201,160,90,.16),transparent 55%),linear-gradient(180deg,var(--panel2),var(--panel))}
+.od-head.tabbed{padding-bottom:0}
+.od-head h2{font:24px/1.15 var(--display);letter-spacing:.02em}
+.od-head p{margin:4px 0 0;color:var(--muted)}
+.od-head .tabs{grid-column:1/-1;margin:12px -22px 0;padding:0 12px;border-top:1px solid var(--line);border-bottom:0}
+.od-head .tb{min-height:44px;padding:8px 14px;font-weight:500}
+.od-dsk{max-width:170px;padding:6px 12px;border:2px solid var(--bad);color:var(--bad);font:12.5px/1.25 var(--display);letter-spacing:.06em;text-align:center;rotate:-5deg;opacity:.8}
+
+/* ---------- лічильники-фільтри ---------- */
+.od-fl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--line2);background:var(--panel)}
+.od-fl button{display:grid;gap:2px;align-content:start;padding:12px 14px;border:0;border-right:1px solid var(--line);border-bottom:3px solid transparent;background:none;text-align:left;cursor:pointer}
+.od-fl button:last-child{border-right:0}
+.od-fl b{font:24px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.od-fl span{font-size:12.5px;color:var(--muted)}
+.od-fl button:hover{background:var(--panel2)}
+.od-fl .hot{background:var(--warn-soft)}.od-fl .hot b{color:var(--warn)}
+.od-fl [aria-pressed=true]{border-bottom-color:var(--gold);background:var(--gold-soft)}.od-fl [aria-pressed=true] span{color:var(--fg)}
+.od-fl :focus-visible,.od-it button:focus-visible{outline-offset:-3px}
+
+/* ---------- журнал ---------- */
+.od{container:od/inline-size}
+.od-in{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);gap:18px;align-items:start}
+.od-reg{position:sticky;top:76px;min-width:0}
+.od-reg .sq-box{flex-wrap:wrap;max-width:none}.od-reg .sq-n:empty{display:none}
+.od-list{gap:0;max-height:calc(100vh - 160px);overflow:auto;border:1px solid var(--line2);background:var(--panel)}
+.od-it{--sc:var(--warn);position:relative;border-bottom:1px solid var(--line)}
+.od-it:last-child{border-bottom:0}
+.od-it.s-active{--sc:var(--ok)}.od-it.s-rejected{--sc:var(--bad)}
+.od-it::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--sc)}
+.od-it button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;width:100%;padding:11px 14px 11px 18px;border:0;background:none;text-align:left;cursor:pointer}
+.od-it button:hover{background:var(--panel2)}
+.od-it [aria-current]{background:linear-gradient(90deg,var(--gold-soft),rgba(201,160,90,.2));box-shadow:inset -3px 0 0 var(--gold)}
+.od-no{font:500 13px var(--mono);color:var(--gold2)}
+.od-st{font-size:12px;color:var(--sc)}
+.od-it.act .od-st{padding:0 7px;background:var(--warn);color:var(--gold-ink);font-weight:600}
+.od-it b{grid-column:1/-1;font-weight:600;overflow-wrap:anywhere}
+.od-sub{grid-column:1/-1;font-size:12.5px;color:var(--muted)}
+.od-it time{grid-column:1/-1;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+/* ---------- стіл із документом ---------- */
+.od-desk{position:relative;display:grid;gap:16px;align-content:start;min-width:0;padding:22px;border:1px solid var(--line2);scroll-margin-top:76px;
+  background:radial-gradient(ellipse 80% 60% at 50% 45%,rgba(226,192,127,.17),transparent 70%),linear-gradient(rgba(111,159,214,.05) 1px,transparent 1px) 0 0/100% 28px,#0d1420}
+.od-back{display:none;justify-self:start}
+.od-dh h3{font:22px/1.2 var(--display);margin:4px 0;overflow-wrap:anywhere}.od-dh h3:focus{outline:none}
+.od-dh p{margin:0;color:var(--muted)}
+.od-acts{display:flex;flex-wrap:wrap;gap:8px}
+.od-paper{position:relative;width:min(720px,100%);margin:6px auto 0}
+.od-paper .blank{padding-top:58px}
+#od-desk .rap-no{left:auto;right:26px}
+.od-stamp{position:absolute;left:22px;top:20px;padding:6px 14px;border:4px double currentColor;color:#8a5a10;font:17px/1.2 var(--display);letter-spacing:.06em;rotate:-7deg;opacity:.85;pointer-events:none;mix-blend-mode:multiply}
+.od-stamp.s-active{color:#24603a}.od-stamp.s-rejected{color:#8e1d17}
+.od-stamp.hit{animation:od-hit .38s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes od-hit{from{scale:2.2;opacity:0}to{scale:1;opacity:.85}}
+
+/* звання: було → стане */
+.od-move{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.od-move svg{width:26px;height:26px;flex:none;fill:none;stroke:var(--gold);stroke-width:2.2}
+.od-rk{display:flex;gap:10px;align-items:center;min-width:0}
+.od-rk i{display:grid;place-items:center;flex:none;width:40px;height:46px;padding-bottom:5px;font:normal 17px var(--display);color:var(--c);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 34%,var(--bg)),var(--bg2));clip-path:polygon(0 0,100% 0,100% 72%,50% 100%,0 72%)}
+.od-rk b,.od-rk small{display:block}.od-rk b{font-weight:600}.od-rk small{font-size:12.5px;color:var(--muted)}
+
+/* маршрут погодження */
+.od-track{display:flex;margin:0;padding:0;list-style:none}
+.od-track li{position:relative;flex:1 1 0;min-width:0;display:grid;gap:2px;align-content:start;padding:24px 12px 0 0;font-size:12.5px;color:var(--dim)}
+.od-track li::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:var(--line2)}
+.od-track li:last-child::before{display:none}
+.od-track i{position:absolute;left:0;top:0;width:16px;height:16px;border:2px solid var(--line2);border-radius:50%;background:var(--bg)}
+.od-track b{font-weight:500}
+.od-track .done{color:var(--muted)}.od-track .done b{color:var(--fg)}.od-track .done i{border-color:var(--ok);background:var(--ok)}.od-track .done::before{background:var(--ok)}
+.od-track .cur{color:var(--gold2)}.od-track .cur i{border-color:var(--gold);box-shadow:0 0 0 4px var(--gold-soft)}
+.od-track .bad{color:#f0b1ac}.od-track .bad i{border-color:var(--bad);background:var(--bad)}
+
+/* ---------- новий наказ ---------- */
+.od-kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.od-kinds button{display:grid;gap:5px;align-content:start;padding:12px;border:1px solid var(--line2);border-top-width:3px;background:var(--bg2);text-align:left;cursor:pointer}
+.od-kinds b{font:14px/1.25 var(--display)}.od-kinds span{font-size:12px;color:var(--muted)}
+.od-kinds button:hover{border-color:var(--gold)}
+.od-kinds [aria-pressed=true]{border-color:var(--gold);background:var(--gold-soft)}.od-kinds [aria-pressed=true] b{color:var(--gold2)}
+.od-how{font-size:12.5px;color:var(--muted)}.od-how summary{cursor:pointer;padding:4px 0}.od-how p{margin:6px 0 0}
+.od-desk #ap-blank,.od-desk #ng-prev .blank{padding-top:30px}
+
+/* ---------- вузька робоча зона: або журнал, або документ ---------- */
+@container od (max-width:760px){
+  .od-in{grid-template-columns:minmax(0,1fr)}
+  .od-reg{position:static}.od-list{max-height:none}
+  .od-in:not(.has-sel) .od-desk,.od-in.has-sel .od-reg{display:none}
+  .od-in:not(.has-sel) [aria-current]{background:none;box-shadow:none}
+  .od-back{display:inline-flex}
+}
+@media (max-width:1100px){.od-fl{grid-template-columns:repeat(3,minmax(0,1fr))}.od-fl button:nth-child(3){border-right:0}.od-fl button:nth-child(-n+3){box-shadow:0 1px 0 var(--line)}}
+@media (max-width:1240px){.od-kinds{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){.od-reg,.od-desk{scroll-margin-top:64px}}
+@media (max-width:640px){
+  .od-head{grid-template-columns:48px minmax(0,1fr);padding:14px}.od-head.tabbed{padding-bottom:0}.od-head img{width:48px;height:48px}.od-head h2{font-size:18px}.od-dsk{display:none}
+  .od-head .tabs{margin:10px -14px 0;padding:0 4px}.od-head .tb{padding:8px 10px;white-space:nowrap}
+  .od-fl button{padding:9px 10px}.od-fl b{font-size:20px}
+  .od-desk{padding:14px}
+  .od-track{display:grid;gap:14px}.od-track li{padding:0 0 0 28px}.od-track li::before{left:7px;right:auto;top:16px;bottom:-14px;width:2px;height:auto}
+  .od-paper .blank{padding-left:20px;padding-right:20px}.od-paper .blank-to{max-width:100%}#od-desk .blank{padding-top:74px}
+  .od-move{display:grid;gap:4px}.od-move svg{margin-left:7px;rotate:90deg}
+  .od-acts .btn{flex:1 1 auto}
+}
