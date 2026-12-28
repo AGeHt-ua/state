@@ -374,13 +374,9 @@ S.docImage = async (kind, id, html) => {
     if (canvas.width < 700 || canvas.height < 900) throw new Error(`аркуш вийшов неповним: ${canvas.width}×${canvas.height}`);
     const pages = canvasPages(canvas, { merge: true }).slice(0, DOC_PAGES);
     let blobs = null;
-    if (pages.length === 1) {
-      const png = await toBlob(pages[0].canvas, "image/png");
-      if (png && png.size <= DOC_BYTES) blobs = [png];
-    }
-    for (const q of [0.9, 0.78, 0.62]) {  // усі сторінки разом мають влізти в ліміт вкладень Discord
+    for (const [type, q] of [["image/png"], ["image/jpeg", 0.9], ["image/jpeg", 0.78], ["image/jpeg", 0.62]]) {  // PNG; якщо сторінки разом не влазять у ліміт Discord — JPEG
       if (blobs) break;
-      const b = await Promise.all(pages.map((p) => toBlob(p.canvas, "image/jpeg", q)));
+      const b = await Promise.all(pages.map((p) => toBlob(p.canvas, type, q)));
       if (b.every(Boolean) && b.reduce((n, x) => n + x.size, 0) <= DOC_BYTES) blobs = b;
     }
     if (!blobs) throw new Error("картинки сторінок завеликі");

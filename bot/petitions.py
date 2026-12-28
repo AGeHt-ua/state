@@ -355,7 +355,7 @@ def meta() -> dict:
             "fields": {k: {"n": v[0], "t": v[1]} for k, v in FIELDS.items()}, "groups": GROUPS, "status": STATUS}
 
 
-# ---------------------------------------------------------------- Discord: журнал руху в каналі відділу автора
+# ---------------------------------------------------------------- Discord: картка в каналі клопотань
 COLORS = {"wait": style.GOLD, "rejected": style.RED, "approved": style.GREEN, "posted": style.BLUE, "granted": style.GREEN,
           "denied": style.RED, "deleted": style.GRAY}
 
@@ -372,7 +372,7 @@ async def journal(p: dict, u: dict, label: str, tag: str | None = None):
             ("Стан", STATUS.get(p["status"]) + (f" · {STAGE_NAME.get(p['stage'], '')}" if p["status"] == "wait" else "")),
             ("Візи", " · ".join(f"{style.esc(v['name'])}" for v in p["visas"]) or None),
         ])
-        ch = await core.channel(p["dept"]) or await core.channel("log")
+        ch = await core.channel("pet") or await core.channel(p["dept"]) or await core.channel("log")
         await docpost.journal("pet", p["id"], ch, e, users=await docpost.people(p["by_sid"]), tag=tag,
                               ping={"rejected": "↩ Клопотання повернуто автору.", "approved": "✅ Клопотання затверджено."}.get(p["status"]))
     except Exception:  # клопотання вже збережено — збій Discord не повинен повертати помилку автору

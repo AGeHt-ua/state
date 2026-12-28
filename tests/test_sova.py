@@ -393,6 +393,31 @@ class ProtocolTests(SovaCase):
         await self.decide(p)
         self.assertEqual(sum(e["pts"] for e in await review.details(0, review.FAR) if e["sid"] == 3), 2)
 
+    async def test_card_says_who_detained_whom_and_for_what(self):
+        import protocols
+        p = await self.signed(desc="Погрожував зброєю " * 40)
+        e = await protocols.pz_embed(await protocols.get(p["id"]))
+        f = {x.name: x.value for x in e.fields}
+        self.assertIn("№1", f["Хто затримав"])
+        self.assertIn(self.DATA["who"], f["Кого"])
+        self.assertIn(", ".join(self.DATA["arts"]), f["За що"])
+        self.assertIn("Погрожував зброєю", f["За що"])
+        self.assertLess(len(f["За що"]), 400)
+
+    async def test_protocols_and_petitions_have_their_own_channels(self):
+        import petitions
+        import protocols
+        seen = []
+
+        async def channel(key):
+            seen.append(key)
+            return key
+        p = await self.signed()
+        with mock.patch.object(core, "channel", channel), mock.patch.object(docpost, "journal", mock.AsyncMock()) as j:
+            await protocols.journal(await protocols.get(p["id"]), await core.user(1), protocols.FIRST)
+            await petitions.create(await core.user(1), {"kind": "other", "subject": "Доступ до камер", "addressee": "Суд", "body": "Прошу надати доступ до записів."})
+        self.assertEqual([c.args[2] for c in j.call_args_list], ["prot", "pet"])
+
     async def test_detention_is_not_a_manual_report(self):
         await self.user(1)
         for kind in ("arrest", "warrant", "arrest_p"):

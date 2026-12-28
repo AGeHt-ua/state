@@ -57,6 +57,8 @@ CATEGORY_NAME = env("CATEGORY_NAME", "СОВА · кабінет")
 # Ключі: lead, orv, vvb, atc, alpha, deb, vkpp, academy, press (звіти й рапорти відділу),
 # rap:promo, rap:vac, rap:dismiss, rap:transfer (окремі канали для типів рапортів), audit, files, backups.
 CHANNELS = {
+    "prot": 1587087931238129745,        # Протоколи затримання (усіх відділів)
+    "pet": 1579220059551965354,         # Клопотання й повістки (усіх відділів)
     "rap:promo": 1563888686800568361,   # Рапорт на підвищення
     "rap:dismiss": 1563867645193887744, # Рапорт на звільнення
     "audit": 1564895460869677097,       # Кадровий аудит

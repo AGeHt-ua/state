@@ -292,11 +292,12 @@ async def pz_embed(p: dict) -> discord.Embed:
     label, color = {"void": ("⛔ Анульовано", style.GRAY), "wait": ("🕓 На затвердженні", style.GOLD), "rej": ("❌ Відхилено", style.RED),
                     "draft": ("↩️ Відкликано автором", style.GRAY)}.get(p["status"], (f"✅ {p['statusName']}", style.GREEN))
     term = f" · {x['term']} р." if x.get("decision") == "short" and x.get("term") else ""
+    who = lambda t: f"{t.get('rankName', '')} {style.esc(t['name'])} · №{t['sid']}".strip()
+    what = " ".join((x.get("desc") or "").split())
     e = style.card(p["no"], "Протокол затримання · ст. 41 ПК", label, color, t=x.get("when"), fields=[
-        ("Затриманий", f"**{style.esc(x.get('who') or '—')}**"),
-        ("Статті КК", style.esc(", ".join(x.get("arts", [])) or "—")),
-        ("Склав", style.esc((p.get("authorUser") or {}).get("name", "—"))),
-        ("Напарники", style.esc(", ".join(t["name"] for t in p.get("teamUsers") or []) or "—")),
+        ("Хто затримав", "\n".join(who(t) for t in [p.get("authorUser"), *(p.get("teamUsers") or [])] if t) or "—"),
+        ("Кого", f"**{style.esc(x.get('who') or '—')}**" + (f"\n{style.esc(x['whoId'])}" if x.get("whoId") else "")),
+        ("За що", f"**ст. {style.esc(', '.join(x.get('arts', [])) or '—')} КК**" + (f"\n{style.esc(what[:300])}{'…' if len(what) > 300 else ''}" if what else ""), False),
         ("Затвердив", style.esc((p.get("approver") or {}).get("name", "—"))),
         ("Місце", style.esc(x.get("place") or "—")),
         ("Рішення", f"{DECISION.get(x.get('decision'), '—')}{term}"),
