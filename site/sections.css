@@ -77,34 +77,6 @@
 .blank-stamp{width:max-content;margin:18px 8px 0 auto;border:3px double rgba(30,70,140,.55);color:rgba(30,70,140,.6);padding:6px 12px;font:700 12px var(--mono);letter-spacing:.14em;rotate:-8deg}
 
 /* ---------- штатна структура ---------- */
-.org{display:grid;gap:22px}
-.org-top{display:grid;justify-items:center;gap:18px;position:relative}
-.org-row{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:min(760px,100%);position:relative}
-.org-row::before{content:"";position:absolute;top:-18px;left:25%;right:25%;height:18px;border:1px solid var(--line2);border-bottom:0}
-.org-node{display:grid;gap:6px;justify-items:center;padding:12px 14px;border:1px solid var(--gold);background:linear-gradient(180deg,rgba(201,160,90,.12),var(--panel));min-width:240px;box-shadow:var(--glow)}
-.org-top>.org-node{min-width:300px;border-width:2px}
-.org-pos{font:500 10.5px var(--mono);letter-spacing:.16em;color:var(--gold);text-transform:uppercase}
-.org-depts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;position:relative;padding-top:18px;border-top:1px solid var(--line2)}
-.org-dept{border:1px solid var(--line);background:var(--panel);border-top:3px solid var(--dc);transition:transform .2s,box-shadow .2s}
-.org-dept:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.4)}
-.org-dept header{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,color-mix(in srgb,var(--dc) 14%,transparent),transparent)}
-.org-abbr{font:15px var(--display);color:var(--dc);border:1px solid var(--dc);padding:4px 8px;min-width:54px;text-align:center}
-.org-dept header b{display:block;font-size:13.5px}
-.org-dept header span{font:11px var(--mono);color:var(--muted)}
-.org-tier{padding:10px 14px;display:grid;gap:6px;border-bottom:1px dashed var(--line)}
-.org-tier:last-child{border-bottom:0}
-.org-tier-t{font:10px var(--mono);letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
-.pp{display:grid;padding:6px 10px;border:1px solid var(--line2);background:var(--bg2);border-left:3px solid var(--dc,var(--gold));min-width:0}
-.pp b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pp span{font:11px var(--mono);color:var(--muted)}
-.pp.me{border-color:var(--gold);background:var(--gold-soft);box-shadow:0 0 0 1px var(--gold)}
-.pp.vac{opacity:.6;border-style:dashed}
-.pp.vacant{border-style:dashed;opacity:.5}
-.pp.vacant b{color:var(--muted);font-weight:500}
-.org-node .pp{width:100%;text-align:center}
-.org-legend{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.org-legend .pp{display:inline-grid;padding:2px 8px}
-.rk-dot{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--gold);opacity:calc(.25 + var(--n) * .05)}
 .pts-bar{display:inline-block;width:60px;height:5px;background:var(--line2);margin-right:8px;vertical-align:middle}
 .pts-bar i{display:block;height:100%;background:var(--gold)}
 
@@ -127,7 +99,7 @@
 .aud-who{font-size:13.5px;overflow-wrap:anywhere}
 
 @media (max-width:760px){.quick{grid-template-columns:1fr}.doc{grid-template-columns:1fr}.doc-side{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-items:start;text-align:left}
-  .org-row{grid-template-columns:1fr}.org-row::before{display:none}.org-node,.org-top>.org-node{min-width:0;width:100%}.aud-q{max-width:none;width:100%}}
+  .aud-q{max-width:none;width:100%}}
 .todo-item .ico,.quick .ico{flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .doc.st-cancel{--sc:var(--dim);opacity:.7}
 .doc-side .btn{margin-top:2px}
@@ -158,16 +130,6 @@
 .rap-stamp.ok{color:#24603a}.rap-stamp.bad{color:#8e1d17}.rap-stamp.wait{color:#1e4f8c}.rap-stamp.mute{color:#6b6253}
 @media (max-width:760px){.rap-doc{padding:40px 20px 24px}}
 /* ---------- штатна структура: управління, прес-служба, академія ---------- */
-.org-band{display:flex;align-items:center;gap:14px;font:600 11px var(--mono);letter-spacing:.3em;color:var(--gold)}
-.org-band::before,.org-band::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
-.org-press{border:1px dashed #c98ab8;background:linear-gradient(90deg,rgba(201,138,184,.1),transparent);padding:12px 16px;--dc:#c98ab8}
-.org-press-h{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:10px}
-.org-press-h b{font:15px var(--display);letter-spacing:.12em;color:#e0a9d2}
-.org-press-h span{font:11px var(--mono);color:var(--muted)}
-.org-press-l{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
-.org-academy{grid-column:1/-1}
-.org-academy .org-tier{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
-.org-academy .org-tier-t{grid-column:1/-1}
 /* ---------- накази Голови ---------- */
 .ng-doc{width:min(760px,100%);rotate:0deg;padding:44px 52px 36px}
 .ng-title{text-align:center;font:700 17px "PT Serif",Georgia,serif;margin:0 0 14px;color:#231c12}

@@ -864,71 +864,6 @@ function rapPreview() {
     <div class="blank-stamp">ЄІС «СОВА»</div>`;
 }
 
-/* ---------------- особовий склад і штатна структура ---------------- */
-const TIERS = [["Керівництво відділу", 11, 12], ["Керівники груп, секторів та інструктори", 8, 10], ["Оперативний склад", 3, 7], ["Молодший склад", 1, 2]];
-const RSHORT = ["Стажер", "Мол. агент", "Агент", "Ст. агент", "Мол. опер", "Опер", "Ст. опер", "Інструктор", "Кер. групи", "Кер. сектору", "Заст. нач. відділу", "Нач. відділу", "Нач. управління", "Заст. Голови", "Голова СБУ"];
-const person = (p) => `<div class="pp ${p.sid === ME.me.sid ? "me" : ""} ${p.status === "vacation" ? "vac" : ""}" title="${esc(p.rankName)}"><b>${esc(p.name)}</b><span>${RSHORT[p.rank - 1]}${p.dept === "vkpp" && p.rank >= 5 && p.rank <= 10 ? " академії" : ""}${p.press ? " · прес" : ""} · ${p.sid}</span></div>`;
-
-async function vStaff() {
-  const canList = ME.me.rank >= 8;
-  const t = tab("staff", "tree");
-  const head = tabsBar("staff", [["tree", "Штатна структура"], ...(canList ? [["list", "Особовий склад"]] : [])], "tree");
-  if (t === "list" && canList) {
-    const list = await call("/api/staff");
-    return head + `${ME.me.dept !== "lead" ? `<p class="note">Особовий склад вашого відділу: ${esc(ME.me.deptName)}.</p>` : ""}
-    <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>Жетон</th><th>Співробітник</th><th>Звання</th><th>Відділ</th><th>На званні з</th><th class="r">Бали тиж.</th><th>Статус</th></tr></thead><tbody>
-    ${list.map((p) => `<tr><td class="mono">${p.sid}</td><td><b>${esc(p.name)}</b></td><td><span class="rk-dot" style="--n:${p.rank}"></span>${esc(p.rankName)}</td><td>${deptTag(p.dept)}</td><td class="num muted">${fmtDT(p.since)}</td>
-      <td class="r"><span class="pts-bar"><i style="width:${Math.min(100, p.points * 4)}%"></i></span><span class="num mono">${p.points}</span></td>
-      <td>${p.status === "vacation" ? '<span class="chip info">Відпустка</span>' : '<span class="chip ok">На службі</span>'}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">Нікого немає.</td></tr>'}
-    </tbody></table></div></div>`;
-  }
-  const all = await call("/api/structure");
-  const D = META.depts;
-  const vac = (t) => `<div class="pp vacant"><b>Вакантно</b><span>${t}</span></div>`;
-  const node = (label, ps, empty) => `<div class="org-node ${ps.length ? "" : "empty"}"><div class="org-pos">${label}</div>${ps.length ? ps.map(person).join("") : vac(empty || "")}</div>`;
-  const of = (r) => all.filter((p) => p.rank === r);
-  // Начальники, що ведуть два відділи (ОРВ+ДЕБ, АТЦ+Альфа), — в Управлінні
-  const dualHeads = all.filter((p) => p.rank === 12 && p.depts.length >= 2);
-  const inDept = (p, k) => p.dept === k || (p.rank >= 11 && p.rank <= 12 && p.depts.includes(k));
-  const tier = (label, ps, empty) => !ps.length && !empty ? "" :
-    `<div class="org-tier"><div class="org-tier-t">${label}</div>${ps.length ? ps.map(person).join("") : vac(empty)}</div>`;
-  const deptCard = (k) => {
-    const d = D[k], ps = all.filter((p) => inDept(p, k) && p.rank < 13);
-    return `<section class="org-dept" style="--dc:${d.color}">
-      <header><span class="org-abbr">${esc(d.s)}</span><div><b>${esc(d.n)}</b><span>${ps.length} ос.</span></div></header>
-      ${tier("Начальник управління · курує відділ", all.filter((p) => p.rank === 13 && p.depts.includes(k)))}
-      ${tier("Управління", ps.filter((p) => p.rank >= 11), "начальник відділу")}
-      ${tier("Особовий склад", ps.filter((p) => p.rank >= 5 && p.rank <= 10))}
-      ${tier("Старші агенти · випускники Академії", ps.filter((p) => p.rank === 4))}
-      ${tier("Звання 1–3 з роллю відділу · за структурою мають бути в Академії", ps.filter((p) => p.rank <= 3))}
-    </section>`;
-  };
-  const academy = () => {
-    const d = D.vkpp, staff = all.filter((p) => inDept(p, "vkpp") && p.rank < 13), cadets = all.filter((p) => p.dept === "academy");
-    return `<section class="org-dept org-academy" style="--dc:${d.color}">
-      <header><span class="org-abbr">ВКПП</span><div><b>ВКПП та Академія СБУ</b><span>${staff.length} ос. · ${cadets.length} курсантів</span></div></header>
-      ${tier("Управління: начальник академії та заступник", staff.filter((p) => p.rank >= 11), "начальник академії")}
-      ${tier("Викладацький та кадровий склад", staff.filter((p) => p.rank >= 5 && p.rank <= 10))}
-      ${tier("Випускники · очікують розподілу", cadets.filter((p) => p.rank === 4))}
-      ${tier("Новобранці академії", cadets.filter((p) => p.rank <= 3))}
-    </section>`;
-  };
-  const press = all.filter((p) => p.press);
-  return head + `<div class="org">
-    <div class="org-band">УПРАВЛІННЯ</div>
-    <div class="org-top">
-      ${node("Голова Служби безпеки", of(15), "Голова СБУ")}
-      <div class="org-row">${node("Заступник Голови", of(14), "заступник")}${of(13).length ? of(13).map((p) => node(`Начальник управління${p.depts.length ? ` (${p.depts.map((k) => esc(D[k].s)).join(", ")})` : ""}`, [p])).join("") : node("Начальник управління", [], "начальник управління")}</div>
-      ${dualHeads.length ? `<div class="org-row">${dualHeads.map((p) => node(`Начальник відділу (${p.depts.map((k) => esc(D[k].s)).join(", ")})`, [p])).join("")}</div>` : ""}
-    </div>
-    ${press.length ? `<section class="org-press"><div class="org-press-h"><b>ПРЕС-СЛУЖБА</b><span>позаштатна служба · усі з роллю прес-секретаря</span></div>
-      <div class="org-press-l">${press.map(person).join("")}</div></section>` : ""}
-    <div class="org-band">ВІДДІЛИ</div>
-    <div class="org-depts">${["orv", "vvb", "deb", "atc", "alpha"].map(deptCard).join("")}${academy()}</div>
-    <p class="muted small org-legend"><span class="pp me"><b>Ви</b></span> <span class="pp vac"><b>Відпустка</b></span> Склад оновлюється автоматично з ролей Discord.</p>
-  </div>`;
-}
-
 /* ---------------- кадровий аудит ---------------- */
 const AUD_KIND = (a) => /Підвищ/.test(a) ? "up" : /Пониж|Звільн|Відмов|анульов/i.test(a) ? "down" : /допуск|Прийнят|зарахув/i.test(a) ? "in" : /Переведен|Відпуст/.test(a) ? "move" : "misc";
 async function vAudit() {
@@ -1064,7 +999,7 @@ async function vHr() {
 }
 
 const HOOKS = [];
-const VIEWS = { home: vHome, act: vAct, rap: vRap, staff: vStaff, audit: vAudit, hr: vHr };
+const VIEWS = { home: vHome, act: vAct, rap: vRap, audit: vAudit, hr: vHr };
 
 /* ---------------- адреси сторінок: #/розділ/вкладка/документ ----------------
    Кожен екран має свою адресу: працюють «Назад» / «Вперед» (браузер, планшет), оновлення сторінки й посилання.
