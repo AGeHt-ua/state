@@ -3,10 +3,12 @@
 і повідомляє її ретранслятору — Cloudflare Worker з постійною адресою, до якого звертається сайт.
 
 Повідомлення підписується ключем Ed25519, який бот створює сам (data/relay.key).
-Worker знає лише відкритий ключ (GET /api/relay-key), тож жодних спільних секретів немає.
+Worker знає лише відкритий ключ (GET /api/relay-key). У тому ж повідомленні бот передає relay_token(): з ним
+ретранслятор пересилає запити, і бот відрізняє їх від прямих (api.client_ip). Вручну нічого вписувати не треба.
 """
 import asyncio
 import base64
+import hmac
 import logging
 import platform
 import re
@@ -55,6 +57,12 @@ def public_key_b64() -> str:
     return base64.b64encode(raw).decode()
 
 
+def relay_token() -> str:
+    """Ключ, за яким бот упізнає запити ретранслятора. Виводиться з приватного ключа, тож перезапуск його не змінює."""
+    raw = signing_key().private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    return hmac.new(raw, b"sova relay token", "sha256").hexdigest()
+
+
 def ensure_binary():
     if BIN.exists():
         return
@@ -77,11 +85,11 @@ async def announce(url: str, quiet: bool = False):
     for attempt in range(20):
         if url != current_url:  # тунель уже перезапущено з новою адресою — стару не оголошуємо (інакше сайт вів би в нікуди)
             return
-        ts = int(time.time())
-        sig = base64.b64encode(signing_key().sign(f"{url}|{ts}".encode())).decode()
+        ts, token = int(time.time()), relay_token()
+        sig = base64.b64encode(signing_key().sign(f"{url}|{ts}|{token}".encode())).decode()
         try:
             async with aiohttp.ClientSession() as s:
-                async with s.post(relay.rstrip("/") + "/__sova/upstream", json={"url": url, "ts": ts, "sig": sig},
+                async with s.post(relay.rstrip("/") + "/__sova/upstream", json={"url": url, "ts": ts, "sig": sig, "token": token},
                                   timeout=aiohttp.ClientTimeout(total=15)) as r:
                     if r.status == 200:
                         if not quiet:

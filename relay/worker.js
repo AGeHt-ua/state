@@ -13,10 +13,10 @@ function json(data, status = 200) {
   });
 }
 
-async function verify(env, url, ts, sig) {
+async function verify(env, url, ts, sig, token) {
   if (!UPSTREAM_RE.test(url || "") || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
   const key = await crypto.subtle.importKey("raw", b64(env.RELAY_PUBKEY), { name: "Ed25519" }, false, ["verify"]);
-  return crypto.subtle.verify({ name: "Ed25519" }, key, b64(sig), new TextEncoder().encode(`${url}|${ts}`));
+  return crypto.subtle.verify({ name: "Ed25519" }, key, b64(sig), new TextEncoder().encode(token === undefined ? `${url}|${ts}` : `${url}|${ts}|${token}`));
 }
 
 export default {
@@ -25,10 +25,11 @@ export default {
 
     if (url.pathname === "/__sova/upstream") {
       if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-      const { url: upstream, ts, sig } = await request.json().catch(() => ({}));
-      const ok = await verify(env, upstream, ts, sig).catch(() => false);
+      const { url: upstream, ts, sig, token } = await request.json().catch(() => ({}));
+      const ok = await verify(env, upstream, ts, sig, token).catch(() => false);
       if (!ok) return json({ error: "Bad signature" }, 403);
       await env.SOVA.put("upstream", upstream);
+      if (token) await env.SOVA.put("token", token);
       return json({ ok: true });
     }
 
@@ -36,14 +37,14 @@ export default {
       return json({ upstream: Boolean(await env.SOVA.get("upstream")) });
     }
 
-    const upstream = await env.SOVA.get("upstream", { cacheTtl: 30 });
+    const [upstream, token] = await Promise.all(["upstream", "token"].map((k) => env.SOVA.get(k, { cacheTtl: 30 })));
     if (!upstream) return json({ error: "Бот «Сова» зараз не на зв'язку. Спробуйте за хвилину." }, 503);
 
     // справжня адреса відвідувача: при пересиланні Cloudflare підміняє CF-Connecting-IP адресою самого ретранслятора
     const headers = new Headers(request.headers);
     headers.set("X-Sova-Client-IP", request.headers.get("CF-Connecting-IP") || "");
     headers.delete("X-Sova-Relay");
-    if (env.RELAY_TOKEN) headers.set("X-Sova-Relay", env.RELAY_TOKEN);  // за ним бот вірить адресі вище
+    if (token) headers.set("X-Sova-Relay", token);  // за ним бот вірить адресі вище
     const init = { method: request.method, headers, redirect: "manual" };
     if (!["GET", "HEAD"].includes(request.method)) {
       init.body = request.body;

@@ -36,6 +36,7 @@ import notify
 import config
 import core
 import review
+import tunnel
 import overrides as ov
 from core import ACTS, RAP_TYPES, Fail
 from db import db, now_ms
@@ -80,9 +81,9 @@ def token_of(request: web.Request) -> str | None:
 
 
 def client_ip(request: web.Request) -> str:
-    """Справжня адреса відвідувача — від ретранслятора ("" — невідома). З RELAY_TOKEN заголовку віримо лише
-    разом із ключем ретранслятора: інакше той, хто звертається до бота напряму, вписав би будь-яку адресу."""
-    if config.RELAY_TOKEN and not hmac.compare_digest(request.headers.get("X-Sova-Relay", "").encode(), config.RELAY_TOKEN.encode()):
+    """Справжня адреса відвідувача — від ретранслятора ("" — невідома). Заголовку віримо лише разом із ключем
+    ретранслятора: інакше той, хто звертається до бота напряму, вписав би будь-яку адресу."""
+    if not hmac.compare_digest(request.headers.get("X-Sova-Relay", "").encode(), tunnel.relay_token().encode()):
         return ""
     return request.headers.get("X-Sova-Client-IP", "").strip()
 
@@ -157,7 +158,6 @@ async def health(request):
 
 @routes.get("/api/relay-key")
 async def relay_key(request):
-    import tunnel
     return web.json_response({"key": tunnel.public_key_b64()})
 
 

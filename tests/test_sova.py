@@ -2,6 +2,7 @@
 
 Запуск з кореня репозиторію: python -m unittest discover -s tests"""
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -26,6 +27,7 @@ import bonus  # noqa: E402
 import config  # noqa: E402
 import core  # noqa: E402
 import discipline  # noqa: E402
+import tunnel  # noqa: E402
 import weekly_xlsx  # noqa: E402
 import wtasks  # noqa: E402
 from db import db, now_ms  # noqa: E402
@@ -73,7 +75,7 @@ class SovaCase(unittest.IsolatedAsyncioTestCase):
                             sid, dept, kind, qty, core.week_start(0) + 1000, status, json.dumps(list(files)))
 
     async def login(self, sid, password, **headers):
-        r = await self.client.post("/api/login", json={"sid": str(sid), "password": password}, headers=headers)
+        r = await self.client.post("/api/login", json={"sid": str(sid), "password": password}, headers={"X-Sova-Relay": tunnel.relay_token(), **headers})
         return r.status
 
 
@@ -104,10 +106,24 @@ class LoginTests(SovaCase):
 
     async def test_address_header_needs_the_relay_token(self):
         await self.user(7)
-        with mock.patch.object(config, "RELAY_TOKEN", "r" * 40, create=True):
-            codes = [await self.login(7, "wrong", **{"X-Sova-Client-IP": f"10.0.0.{n}"}) for n in range(11)]
-            self.assertEqual(codes[-1], 429, "вигадані адреси без ключа ретранслятора — одна адреса")
-            self.assertEqual(await self.login(7, PASSWORD, **{"X-Sova-Client-IP": "192.0.2.1", "X-Sova-Relay": "r" * 40}), 200)
+        codes = [await self.login(7, "wrong", **{"X-Sova-Client-IP": f"10.0.0.{n}", "X-Sova-Relay": "forged"}) for n in range(11)]
+        self.assertEqual(codes[-1], 429, "вигадані адреси без ключа ретранслятора — одна адреса")
+        self.assertEqual(await self.login(7, PASSWORD, **{"X-Sova-Client-IP": "192.0.2.1"}), 200)
+
+    async def test_the_relay_gets_the_token_in_the_signed_announcement(self):
+        got = []
+
+        async def upstream(request):
+            got.append(await request.json())
+            return web.json_response({})
+        app = web.Application()
+        app.router.add_post("/__sova/upstream", upstream)
+        async with TestServer(app) as relay:
+            with mock.patch.object(config, "RELAY_URL", str(relay.make_url(""))), mock.patch.object(tunnel, "current_url", "https://x"):
+                await tunnel.announce("https://x", quiet=True)
+        b = got[0]
+        self.assertEqual(b["token"], tunnel.relay_token())
+        tunnel.signing_key().public_key().verify(base64.b64decode(b["sig"]), f"https://x|{b['ts']}|{b['token']}".encode())
 
     async def test_password_check_does_not_freeze_the_api(self):
         await self.user(7)

@@ -40,8 +40,6 @@ TUNNEL = env("SOVA_TUNNEL", "1")
 TUNNEL_TOKEN = env("TUNNEL_TOKEN", "")
 TUNNEL_HOST = env("TUNNEL_HOST", "sova-api.family-castro.fun")  # діє лише разом з TUNNEL_TOKEN
 RELAY_URL = env("RELAY_URL", "https://sova.d-f-12339.workers.dev")
-# Ключ ретранслятора (секрет RELAY_TOKEN його Worker'а, той самий рядок): без нього бот вірить будь-якому X-Sova-Client-IP
-RELAY_TOKEN = env("RELAY_TOKEN", "")
 # Спільний ключ із сервером CASTRO CONTROL (оголошення на екрани СБУ, див. castro_link.py); той самий — у секреті
 # SOVA_API_SECRET Worker'а auth.family-castro.fun. Без нього «Оголошення» в програмі нікому не відкриваються.
 CASTRO_API_SECRET = env("CASTRO_API_SECRET", "")
