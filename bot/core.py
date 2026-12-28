@@ -559,7 +559,8 @@ def has_dept_role(u: dict, dept: str) -> bool:
     if u.get("dept") == dept:
         return True
     hit = _roles_cache.get(str(u.get("discord_id")))
-    return bool(hit and hit[1] and DEPTS[dept]["role"] in hit[1])
+    # у рапорті на підвищення «to» — звання, а не відділ
+    return bool(hit and hit[1] and dept in DEPTS and DEPTS[dept]["role"] in hit[1])
 
 
 async def promo_check(u: dict) -> dict | None:

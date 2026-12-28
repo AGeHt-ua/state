@@ -256,6 +256,13 @@ class RightsTests(SovaCase):
         own = {**a, "type": "wt9"}   # власне завдання тижня — лише керівництво
         self.assertEqual([core.can_approve_act(u, own) for u in (deputy, head, chief)], [False, False, True])
 
+    async def test_a_department_head_opens_the_archive_with_a_promotion_in_it(self):
+        head = await self.user(3, rank=12)
+        core._roles_cache[str(head["discord_id"])] = (time.time(), {"1"})
+        rap = {"by_sid": 1, "dept": "atc", "type": "promo", "status": "ok", "data": '{"to": 4}'}   # «to» — звання, не відділ
+        self.assertFalse(api.can_view_rap(head, rap))
+        self.assertTrue(api.can_view_rap(head, {**rap, "dept": "orv"}))
+
     async def test_refund_is_approved_only_by_the_leadership(self):
         head, chief = await self.user(4, rank=12), await self.user(3, rank=14, dept="lead")
         r = {"by_sid": 1, "status": "wait", "type": "refund", "dept": "orv", "data": "{}"}
