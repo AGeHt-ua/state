@@ -1,5 +1,6 @@
 /* Розділ «Накази»: спільний журнал (НП — щодо особового складу, НГ — накази Голови) і створення наказів з живим бланком.
-   НП готують керівники відділів, ВКПП і керівництво, підписує Голова або Заступник; НГ бачать усі. */
+   НП готують керівники відділів, ВКПП і керівництво, підписує Голова або Заступник;
+   НГ бачать усі, крім адресованих окремим відділам: їх сервер віддає лише цим відділам і керівництву. */
 (() => {
 const S = window.SOVA;
 const { esc, call, toast, fmtDT } = S;
@@ -86,8 +87,11 @@ async function apImage(id) {
 }
 S.docImageFns.np = apImage;
 
-/* ---------- накази Голови / Заступника (НГ-…): бачать усі, видають звання 14–15 ---------- */
-const fs = { title: "", body: "" };
+/* ---------- накази Голови / Заступника (НГ-…): видають звання 14–15, адресат — усі, відділи або одна людина ---------- */
+const fs = { title: "", body: "", to: "all", depts: [], sid: "" };
+const TO = { all: ["Весь особовий склад", "Загальний канал, тег ролі СБУ"], depts: ["Окремі відділи", "Лише закриті канали цих відділів"], person: ["Одна особа", "Загальний канал, тег лише цієї людини"] };
+const ngTo = () => { const p = (S.cache.apStaff || []).find((x) => String(x.sid) === String(fs.sid));
+  return fs.to === "depts" ? fs.depts.map((k) => S.META().depts[k].s).join(", ") || "оберіть відділи" : fs.to === "person" ? (p ? `${p.name} · №${p.sid}` : "оберіть співробітника") : "Увесь особовий склад СБУ"; };
 const ngNo = (id) => `НГ-${String(id).padStart(4, "0")}`;
 const ngPaper = (o, draft) => `<article class="blank ng-doc">
     <div class="rap-no">${draft ? "НГ-нов." : ngNo(o.id)}</div>
@@ -95,6 +99,7 @@ const ngPaper = (o, draft) => `<article class="blank ng-doc">
     <div class="blank-title">Н А К А З</div>
     <div style="text-align:center;margin:-8px 0 16px">${draft ? new Date().toLocaleDateString("uk-UA") : fmtDT(o.t)}</div>
     <h3 class="ng-title">${esc(o.title || "Назва наказу")}</h3>
+    <p class="ng-to">Кому: ${esc(draft ? ngTo() : o.toName || "Увесь особовий склад СБУ")}</p>
     <p class="ng-body">${esc(o.body || "Текст наказу…")}</p>
     <div class="blank-sign"><span>${esc(o.byRank || S.ME().me.rankName)}</span><span class="kf-sign">${esc(o.byName || S.ME().me.name)}${S.seal({ rank: 15, name: o.byName }, !draft)}</span></div>
     <div class="blank-stamp">ЄІС «СОВА»</div>
@@ -150,7 +155,8 @@ function npDesk(o) {
       ${o.status === "active" && sign ? `<button class="btn bad" data-a="apcancel" data-id="${o.id}">↩ Скасувати наказ</button>` : ""}
       ${o.status !== "active" && (sign || o.by_sid === me.sid) ? `<button class="btn" data-a="apdel" data-id="${o.id}">🗑 Видалити</button>` : ""}` };
 }
-const ngDesk = (o) => ({ title: o.title, sub: `${o.byRank || "Голова СБУ"} ${o.byName}`, paper: ngPaper(o, false), info: "",
+const ngDesk = (o) => ({ title: o.title, sub: `${o.byRank || "Голова СБУ"} ${o.byName}`, paper: ngPaper(o, false),
+  info: o.to === "depts" ? `<p class="note">Для відділів: <b>${esc(o.toName)}</b>. Інші відділи цього наказу не бачать.</p>` : "",
   acts: `<button class="btn" data-a="ngpdf" data-id="${o.id}">⬇ PDF</button>${S.docImgBtn("ng", o.id)}
     ${o.by_sid === S.ME().me.sid || S.ME().me.rank === 15 ? `<button class="btn bad" data-a="ngdel" data-id="${o.id}">↩ Скасувати наказ</button>` : ""}` });
 
@@ -167,11 +173,11 @@ function desk(x) {
 function row(x, on) {
   const o = x.o, D = S.META().depts, np = x.k === "np";
   // прихований текст — лише для пошуку: жетон, підстава, хто готував і підписував, текст наказу
-  const find = np ? [o.sid, o.reason, o.note, o.byName, o.signedName, ...(o.visas || []).map((v) => v.name)] : [o.byName, o.body];
+  const find = np ? [o.sid, o.reason, o.note, o.byName, o.signedName, ...(o.visas || []).map((v) => v.name)] : [o.byName, o.toName, o.body];
   return `<article class="od-it s-${x.status}${o.canAct ? " act" : ""}"><button data-a="odopen" data-k="${x.k}" data-id="${x.id}"${on ? ' aria-current="true"' : ""}>
     <span class="od-no">${x.no}</span><span class="od-st">${o.canAct ? "Чекає на вас" : STAMP[x.status]}</span>
     <b>${esc(np ? o.name : o.title)}</b>
-    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}` : `Наказ Голови СБУ, ${esc(o.byName)}`}</span>
+    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}` : `${o.to === "depts" ? "Лише для: " : ""}${esc(o.toName)}`}</span>
     <time>${fmtDT(o.t)}</time></button><span hidden>${esc(find.filter(Boolean).join(" "))}</span></article>`;
 }
 
@@ -228,12 +234,14 @@ async function npForm() {
 
 /* ---------- новий наказ Голови ---------- */
 async function ngForm() {
-  await S.loadTags();
+  const staff = S.cache.apStaff = await S.cached("/api/structure"), D = S.META().depts;
   return `<div class="grid2 rap-wrap"><form class="card" data-f="ngsave"><header><h3>Новий наказ Голови СБУ</h3></header>
-      <p class="note">Наказ одразу з'явиться в Discord у каналі наказів зі згадкою @СБУ і в журналі для всього особового складу.</p>
-      <div class="form-grid"><label class="f wide"><span>Назва наказу</span><input class="i" data-ng="title" maxlength="150" value="${esc(fs.title)}" placeholder="напр. Про посилення патрулювання в районі порту"></label>
-        <label class="f wide"><span>Текст наказу</span><textarea class="i kf-big" data-ng="body" maxlength="3500" placeholder="Керуючись… НАКАЗУЮ: 1. … 2. …">${esc(fs.body)}</textarea></label>
-        ${S.tagSelect('data-ng="tag"', fs.tag || "")}</div>
+      <div class="od-kinds" role="group" aria-label="Кому адресовано наказ">${Object.entries(TO).map(([k, [n, h]]) => `<button type="button" data-a="ngto" data-v="${k}" aria-pressed="${fs.to === k}"><b>${n}</b><span>${h}</span></button>`).join("")}</div>
+      ${fs.to === "depts" ? `<div class="od-depts" role="group" aria-label="Відділи">${OPS().map((k) => `<button type="button" style="--c:${D[k].color}" data-a="ngdept" data-v="${k}" aria-pressed="${fs.depts.includes(k)}">${esc(D[k].s)}</button>`).join("")}</div>
+      <p class="note">У каналі кожного відділу бот тегне роль відділу, начальника й заступника. На сайті наказ побачать лише ці відділи та керівництво СБУ.</p>` : ""}
+      <div class="form-grid">${fs.to === "person" ? `<label class="f wide"><span>Кому</span><select class="i" data-ng="sid"><option value="">— оберіть —</option>${staff.filter((x) => !["curator", "prosecutor"].includes(x.dept))
+        .map((x) => `<option value="${x.sid}" ${String(x.sid) === String(fs.sid) ? "selected" : ""}>${esc(x.name)} · ${esc(x.rankName)} · ${esc((D[x.dept] || {}).s || "")} · ${x.sid}</option>`).join("")}</select></label>` : ""}<label class="f wide"><span>Назва наказу</span><input class="i" data-ng="title" maxlength="150" value="${esc(fs.title)}" placeholder="напр. Про посилення патрулювання в районі порту"></label>
+        <label class="f wide"><span>Текст наказу</span><textarea class="i kf-big" data-ng="body" maxlength="3500" placeholder="Керуючись… НАКАЗУЮ: 1. … 2. …">${esc(fs.body)}</textarea></label></div>
       <div><button class="btn gold" type="submit">Підписати й оголосити</button></div></form>
       <section class="od-desk" aria-label="Попередній перегляд наказу"><div class="od-paper" id="ng-prev">${ngPaper(fs, true)}</div></section></div>`;
 }
@@ -246,7 +254,7 @@ S.views.orders = async () => {
   const body = st.tab === "new" ? await npForm() : st.tab === "head" ? await ngForm() : await journal();
   const word = n % 10 === 1 && n % 100 !== 11 ? "наказ чекає" : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? "накази чекають" : "наказів чекають";
   return `<header class="od-head${tabs.length > 1 ? " tabbed" : ""}"><img src="sbu-logo.webp" alt="" width="72" height="72">
-      <div><h2>Канцелярія Служби безпеки</h2><p>${!ap ? "Накази Голови СБУ, обов'язкові для всього особового складу" : n ? `${n} ${word} вашого рішення` : "Усі накази, що чекали на вас, розглянуто"}</p></div>
+      <div><h2>Канцелярія Служби безпеки</h2><p>${!ap ? "Накази Голови СБУ: загальні й адресовані вашому відділу" : n ? `${n} ${word} вашого рішення` : "Усі накази, що чекали на вас, розглянуто"}</p></div>
       <span class="od-dsk" aria-hidden="true">Для службового користування</span>
       ${tabs.length > 1 ? `<div class="tabs">${tabs.map(([k, l]) => `<button class="tb ${st.tab === k ? "on" : ""}" data-a="odtab" data-v="${k}"${st.tab === k ? ' aria-current="page"' : ""}>${l}${!k && n ? `<span class="cnt">${n}</span>` : ""}</button>`).join("")}</div>` : ""}</header>${body}`;
 };
@@ -266,6 +274,8 @@ const openDoc = (k, id) => { st.tab = ""; st.sel = { k, id: +id }; st.hit = true
 Object.assign(S.actions, {
   odtab: (b) => { st.tab = b.dataset.v; st.sel = null; redraw(`[data-a=odtab][data-v="${b.dataset.v}"]`); },
   odf: (b) => { st.flt = b.dataset.v; st.sel = null; redraw(`[data-a=odf][data-v="${b.dataset.v}"]`); },
+  ngto: (b) => { fs.to = b.dataset.v; redraw(`[data-a=ngto][data-v="${fs.to}"]`); },
+  ngdept: (b) => { const k = b.dataset.v; fs.depts = OPS().filter((d) => (d === k) !== fs.depts.includes(d)); redraw(`[data-a=ngdept][data-v="${k}"]`); },
   odkind: (b) => { read(); st.f.otype = b.dataset.v; redraw(`[data-a=odkind][data-v="${b.dataset.v}"]`); },
   odopen: (b) => {  // без перезавантаження журналу: пошук і прокрутка списку лишаються
     st.sel = { k: b.dataset.k, id: +b.dataset.id }; st.hit = true;
@@ -345,14 +355,16 @@ document.addEventListener("input", (e) => {
 });
 S.forms.ngsave = async (f) => {
   const b = f.querySelector("button[type=submit]");
-  if (!confirm("Підписати й оголосити наказ? Усі з роллю СБУ отримають сповіщення.")) return;
+  if (fs.to === "depts" && !fs.depts.length) return toast("Оберіть хоча б один відділ.", 1);
+  if (fs.to === "person" && !fs.sid) return toast("Оберіть співробітника, якому адресовано наказ.", 1);
+  if (!confirm(`Підписати й оголосити наказ?\nКому: ${ngTo()}`)) return;
   b.disabled = true;
   try {
     const r = await call("/api/orders/free", { json: fs });
-    toast("Наказ оголошено");
+    if (r.missed.length) alert(`Наказ збережено, але в Discord не надіслано в ${r.missed.join(", ")}. Перевірте, чи бот бачить канал і може в ньому писати.`); else toast("Наказ оголошено");
     const o = (await call("/api/orders/free").catch(() => [])).find((x) => x.id === r.id);
     if (o) await S.docImage("ng", r.id, ngA4(o));
-    fs.title = ""; fs.body = ""; fs.tag = ""; openDoc("ng", r.id);
+    Object.assign(fs, { title: "", body: "", to: "all", depts: [], sid: "" }); openDoc("ng", r.id);
   }
   catch (e) { toast(e.message, 1); b.disabled = false; }
 };

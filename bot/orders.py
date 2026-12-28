@@ -18,7 +18,7 @@ import overrides as ov
 import style
 from core import Fail
 from db import db, now_ms
-from roles import DEPTS, OPS_DEPTS, rank_name
+from roles import DEPTS, OPS_DEPTS, RANK_ROLES, rank_name
 
 log = logging.getLogger("sova.orders")
 
@@ -427,6 +427,18 @@ async def listing(u: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- довільні накази Голови / Заступника (НГ-…)
+# Адресат: otype = all (або порожньо) | depts (extra — відділи через кому) | person (sid — кому).
+# Наказ відділам іде лише в закриті канали order:<відділ>, і на сайті його бачать тільки ці відділи та керівництво.
+def ng_depts(o: dict) -> list[str]:
+    return extra_list(o.get("extra")) if o.get("otype") == "depts" else []
+
+
+def can_view_free(u: dict, o: dict) -> bool:
+    if o.get("otype") != "depts" or can_sign(u) or o["by_sid"] == u["sid"]:
+        return True
+    return any(core.has_dept_role(u, d) for d in ng_depts(o))
+
+
 async def create_free(u: dict, b: dict) -> dict:
     if not can_sign(u):
         raise Fail("Накази видають Голова СБУ та Заступник Голови.", 403)
@@ -434,32 +446,69 @@ async def create_free(u: dict, b: dict) -> dict:
     text = str(b.get("body") or "").strip()[:3500]
     if not title or len(text) < 10:
         raise Fail("Вкажіть назву наказу й текст.")
-    oid = await db.run("INSERT INTO orders(sid,kind,title,body,by_sid,t,status) VALUES(?,?,?,?,?,?,?)",
-                       u["sid"], "free", title, text, u["sid"], now_ms(), "active")
+    to, depts, sid = b.get("to") or "all", [], u["sid"]
+    if to == "depts":
+        raw = b.get("depts")
+        depts = [d for d in OPS_DEPTS if d in raw] if isinstance(raw, list) else []
+        if not depts or len(depts) != len(set(map(str, raw))):
+            raise Fail("Оберіть відділи, яким адресовано наказ.")
+    elif to == "person":
+        p = await core.user(int(b["sid"])) if str(b.get("sid") or "").isdigit() else None
+        if not p or p["status"] in ("dismissed", "removed") or p["dept"] in ("curator", "prosecutor"):
+            raise Fail("Оберіть співробітника, якому адресовано наказ.")
+        sid = p["sid"]
+    elif to != "all":
+        raise Fail("Невідомий адресат наказу.")
+    oid = await db.run("INSERT INTO orders(sid,kind,title,body,by_sid,t,status,otype,extra) VALUES(?,?,?,?,?,?,?,?,?)",
+                       sid, "free", title, text, u["sid"], now_ms(), "active", to, ",".join(depts) or None)
     o = await get(oid)
-    await free_post(o, u, tag=b.get("tag"))
-    await db.audit(u["sid"], "Наказ Голови СБУ", 0, f"НГ-{oid:04d} · {title[:80]}")
-    return o
+    missed = await free_post(o)
+    # кадровий аудит бачать начальники всіх відділів — назву наказу для окремих відділів туди не пишемо
+    await db.audit(u["sid"], "Наказ Голови СБУ", sid if to == "person" else 0,
+                   f"НГ-{oid:04d} · " + (await ng_to(o) if depts else title[:80]))
+    return {**o, "missed": missed}
 
 
-def ng_embed(o: dict, by: dict | None, cancelled_by: dict | None = None) -> discord.Embed:
+async def ng_to(o: dict) -> str:
+    """Кому адресовано наказ."""
+    if o.get("otype") == "depts":
+        return ", ".join(DEPTS[d]["s"] for d in ng_depts(o))
+    if o.get("otype") == "person":
+        p = await core.user(o["sid"])
+        return f"{p['name']} · №{p['sid']}" if p else f"№{o['sid']}"
+    return "Увесь особовий склад СБУ"
+
+
+async def ng_embed(o: dict, by: dict | None, cancelled_by: dict | None = None) -> discord.Embed:
     """Картка наказу Голови — єдиний зразок документа; повний текст — на аркуші А4 у картці."""
     state, color = ("↩ Наказ скасовано", style.GRAY) if cancelled_by else ("✅ Підписано · обов'язковий до виконання", style.GREEN)
     if cancelled_by:
         state += f" · {style.esc(cancelled_by['name'])} · {style.when()}"
     return style.card(f"НГ-{o['id']:04d}", "Наказ Голови СБУ", state, color, t=o["t"], fields=[
         ("Назва", f"**«{style.esc(o['title'])}»**", False),
+        ("Кому", style.esc(await ng_to(o)), False),
         ("Підписав", style.person(by)),
         ("Дата", style.when(o["t"])),
     ])
 
 
-async def free_post(o: dict, u: dict, cancelled: bool = False, tag: str | None = None):
-    """Одне повідомлення на наказ Голови: при оголошенні — теги (автор, «order» з панелі, обрана роль/відділ), скасування — оновлення картки."""
+async def free_post(o: dict) -> list[str]:
+    """Оголосити наказ: усім — загальний канал і роль СБУ; відділам — лише їхні канали, роль відділу, начальник і заступник;
+    людині — загальний канал і тег лише її. Повертає, куди надіслати не вдалося (у загальний канал замість закритого не шлемо)."""
     by = await core.user(o["by_sid"])
-    await docpost.journal("ng", o["id"], await core.channel("orders"), ng_embed(o, by, u if cancelled else None),
-                          users=await docpost.people(o["by_sid"]), tag=tag, roles=docpost.key_roles(None if cancelled else "order"),
-                          ping="↩ Наказ скасовано." if cancelled else None)
+    depts = ng_depts(o)
+    users = await docpost.people(o["sid"]) if o["otype"] == "person" else []
+    if o["otype"] == "depts":
+        heads = [RANK_ROLES[10], RANK_ROLES[11]]
+        targets = [(f"канал відділу {DEPTS[d]['s']}", f"order:{d}", [DEPTS[d]["role"], *heads]) for d in depts]
+    else:
+        targets = [("загальний канал наказів", "orders", [] if o["otype"] == "person" else docpost.key_roles("order"))]
+    msgs, missed = [], []
+    for label, key, roles in targets:
+        msg = await docpost.send("ng", o["id"], await core.channel(key), await ng_embed(o, by), users=users, roles=roles)
+        msgs.append(msg) if msg else missed.append(label)
+    await docpost.register("ng", o["id"], msgs, users=users)
+    return missed
 
 
 async def delete_free(u: dict, oid: int):
@@ -470,13 +519,15 @@ async def delete_free(u: dict, oid: int):
         raise Fail("Скасувати наказ може той, хто його видав, або Голова СБУ.", 403)
     await db.run("UPDATE orders SET status='deleted', cancelled_by=?, cancelled=? WHERE id=?", u["sid"], now_ms(), oid)
     await db.audit(u["sid"], "Наказ Голови скасовано", 0, f"НГ-{oid:04d}")
-    await free_post(o, u, cancelled=True)
+    await docpost.update("ng", oid, await ng_embed(o, await core.user(o["by_sid"]), u))
 
 
-async def listing_free() -> list[dict]:
-    rows = await db.all("SELECT * FROM orders WHERE kind='free' AND status!='deleted' ORDER BY t DESC LIMIT 100")
+async def listing_free(u: dict) -> list[dict]:
+    rows = [o for o in await db.all("SELECT * FROM orders WHERE kind='free' AND status!='deleted' ORDER BY t DESC") if can_view_free(u, o)][:100]
     out = []
     for o in rows:
         by = await core.user(o["by_sid"])
-        out.append({k: o[k] for k in ("id", "title", "body", "t", "by_sid")} | {"byName": by["name"] if by else "—", "byRank": rank_name(by["rank"]) if by else ""})
+        out.append({k: o[k] for k in ("id", "title", "body", "t", "by_sid")}
+                   | {"to": o.get("otype") or "all", "toName": await ng_to(o)}
+                   | {"byName": by["name"] if by else "—", "byRank": rank_name(by["rank"]) if by else ""})
     return out

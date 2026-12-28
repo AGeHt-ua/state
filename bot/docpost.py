@@ -141,10 +141,11 @@ async def register(kind: str, did: int, msgs: list[discord.Message], *, users: l
                  json.dumps([[str(m.channel.id), str(m.id)] for m in rest]))
 
 
-async def post(kind: str, did: int, ch: discord.abc.Messageable | None, embed: discord.Embed, *,
+async def send(kind: str, did: int, ch: discord.abc.Messageable | None, embed: discord.Embed, *,
                users: list[str] | None = None, tag: str | None = None, roles: list[int] | None = None,
                view: discord.ui.View | None = None) -> discord.Message | None:
-    """Перша публікація документа: теги над карткою (автор, кого стосується, ролі виду документа, обрана роль/відділ)."""
+    """Надіслати картку без запису в doc_msgs (кілька каналів: надіслати в кожен, тоді register усі разом).
+    Перша публікація документа: теги над карткою (автор, кого стосується, ролі виду документа, обрана роль/відділ)."""
     if not ch:
         return None
     concerns_field(embed, users or [], tag)
@@ -154,7 +155,15 @@ async def post(kind: str, did: int, ch: discord.abc.Messageable | None, embed: d
     except discord.HTTPException as ex:
         log.warning("Документ %s-%s: %s", kind, did, ex)
         return None
-    await register(kind, did, [msg], users=users, tag=tag)
+    return msg
+
+
+async def post(kind: str, did: int, ch: discord.abc.Messageable | None, embed: discord.Embed, *,
+               users: list[str] | None = None, tag: str | None = None, **kw) -> discord.Message | None:
+    """Перша публікація документа в одному каналі: надіслати й запам'ятати повідомлення."""
+    msg = await send(kind, did, ch, embed, users=users, tag=tag, **kw)
+    if msg:
+        await register(kind, did, [msg], users=users, tag=tag)
     return msg
 
 

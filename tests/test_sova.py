@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -33,6 +34,7 @@ import tunnel  # noqa: E402
 import weekly_xlsx  # noqa: E402
 import wtasks  # noqa: E402
 from db import db, now_ms  # noqa: E402
+from roles import DEPTS, RANK_ROLES  # noqa: E402
 
 PASSWORD = "kod-dostupu"
 
@@ -451,6 +453,75 @@ class OrderLinkTests(SovaCase):
         self.assertTrue(docpost.link("np", oid).endswith(f"/site/#/orders/np/{oid}"))
         self.assertTrue(docpost.link("ng", 4).endswith("/site/#/orders/ng/4"))
         self.assertEqual([x["path"] for x in await notify.inbox(chief) if x["kind"] == "Наказ"], [f"orders/np/{oid}"])
+
+
+class OrderAudienceTests(SovaCase):
+    """Наказ Голови: усім, окремим відділам (закриті канали) або одній людині."""
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.sent = []   # (ключ каналу, текст із тегами)
+        self.closed = set()
+        async def channel(key):
+            if key in self.closed:
+                return None
+            async def send(**kw):
+                self.sent.append((key, kw["content"] or ""))
+                return mock.Mock(id=len(self.sent), channel=mock.Mock(id=key))
+            return mock.Mock(send=send)
+        p = mock.patch.object(core, "channel", channel)
+        p.start()
+        self.addCleanup(p.stop)
+        for sid, rank, dept in ((1, 15, "lead"), (2, 14, "lead"), (5, 3, "orv"), (6, 12, "orv"), (7, 3, "deb"), (8, 12, "vkpp"), (9, 0, "prosecutor")):
+            await self.user(sid, rank, dept)
+
+    async def issue(self, status=201, **kw):
+        r = await self.client.post("/api/orders/free", headers=await self.headers(1), json={"title": "Таємна назва", "body": "НАКАЗУЮ виконати", **kw})
+        self.assertEqual(r.status, status, await r.text())
+        return await r.json()
+
+    async def sees(self, sid):
+        r = await self.client.get("/api/orders/free", headers=await self.headers(sid))
+        return [o["id"] for o in await r.json()]
+
+    async def test_departments_only(self):
+        o = await self.issue(to="depts", depts=["orv", "atc"])
+        self.assertEqual(o["missed"], [])
+        self.assertEqual({k for k, _ in self.sent}, {"order:orv", "order:atc"})
+        for key, text in self.sent:
+            want = {DEPTS[key[6:]]["role"], RANK_ROLES[10], RANK_ROLES[11]}
+            self.assertEqual({int(x) for x in re.findall(r"<@&(\d+)>", text)}, want)
+            self.assertNotIn("<@1>", text)
+        for sid, ok in ((1, True), (2, True), (5, True), (6, True), (7, False), (8, False), (9, False)):
+            self.assertEqual(o["id"] in await self.sees(sid), ok, sid)
+        core._roles_cache["7"] = (time.time(), {DEPTS["atc"]["role"]})   # друга роль відділу в Discord
+        self.assertIn(o["id"], await self.sees(7))
+        r = await self.client.get("/api/audit", headers=await self.headers(8))   # аудит бачать і чужі начальники
+        self.assertNotIn("Таємна назва", await r.text())
+        row = await db.one("SELECT * FROM doc_msgs WHERE kind='ng' AND id=?", o["id"])
+        self.assertEqual(1 + len(json.loads(row["extra"])), 2)   # картинка й скасування оновлять обидва повідомлення
+
+    async def test_closed_channel_never_falls_back(self):
+        self.closed = {"order:orv"}
+        o = await self.issue(to="depts", depts=["orv", "deb"])
+        self.assertEqual(o["missed"], ["канал відділу ОРВ"])
+        self.assertEqual([k for k, _ in self.sent], ["order:deb"])
+        self.closed = {"order:orv", "order:deb"}
+        o = await self.issue(to="depts", depts=["orv"])
+        r = await self.client.post(f"/api/orders/free/{o['id']}/delete", headers=await self.headers(1), json={})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_person_and_everyone(self):
+        o = await self.issue(to="person", sid="7")
+        self.assertEqual(self.sent, [("orders", "<@7>")])
+        a = await self.issue()
+        self.assertEqual(self.sent[1], ("orders", " ".join(f"<@&{r}>" for r in config.MENTIONS["order"])))
+        self.assertEqual(set(await self.sees(5)), {a["id"], o["id"]})
+
+    async def test_bad_audience(self):
+        for kw in ({"to": "depts"}, {"to": "depts", "depts": ["lead"]}, {"to": "depts", "depts": ["orv", "x"]}, {"to": "person"}, {"to": "person", "sid": 999}, {"to": "person", "sid": 9}, {"to": "zzz"}):
+            await self.issue(400, **kw)
+        self.assertEqual(self.sent, [])
 
 
 if __name__ == "__main__":

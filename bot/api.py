@@ -1172,15 +1172,14 @@ async def orders_create(request):
 
 @routes.get("/api/orders/free")
 async def orders_free_list(request):
-    await auth(request)
-    return web.json_response(await orders.listing_free())
+    return web.json_response(await orders.listing_free(await auth(request)))
 
 
 @routes.post("/api/orders/free")
 async def orders_free_create(request):
     u = await auth(request)
     o = await orders.create_free(u, await body(request))
-    return web.json_response({"id": o["id"], "rolesWarning": o.get("rolesWarning")}, status=201)
+    return web.json_response({"id": o["id"], "missed": o["missed"]}, status=201)
 
 
 @routes.post("/api/orders/free/{id}/delete")

@@ -41,6 +41,7 @@ CHANNEL_LABELS = {
     "bonus": "Відомості премій", "disc": "Дисциплінарні накази", "disc:copy": "Копія дисциплінарних наказів (з картинкою й доказами)", "orders": "Накази", "log": "Журнал рішень (#сова-журнал)",
     "backups": "Резервні копії", "files": "Сховище файлів", "news": "Новини (стрічка на головній)",
     **{f"rapdept:{k}": f"Рапорти на переведення — {DEPTS[k]['s']}" for k in ("orv", "vvb", "deb", "atc", "alpha", "vkpp")},
+    **{f"order:{k}": f"Накази Голови лише для відділу — {DEPTS[k]['s']}" for k in ("orv", "vvb", "deb", "atc", "alpha", "vkpp")},
     **{k: f"Звіти відділу — {DEPTS[k]['s']}" for k in DEPTS if DEPTS[k].get("channel")},
 }
 MENTION_LABELS = {
@@ -365,7 +366,7 @@ async def _card_for(kind: str, did: int):
             if kind == "np":
                 return await orders.np_embed(o, "")
             cb = await core.user(o["cancelled_by"]) if o["status"] == "deleted" and o.get("cancelled_by") else None
-            return orders.ng_embed(o, await core.user(o["by_sid"]), cb)
+            return await orders.ng_embed(o, await core.user(o["by_sid"]), cb)
         if kind == "ns":
             o = await db.one("SELECT * FROM discipline WHERE id=?", did)
             return await discipline.ns_embed(o, await core.user(o["sid"])) if o else None
