@@ -1,5 +1,5 @@
 /* Премії: розрахунок співробітника, розрахункові листи, відомість на бланку. */
-.bn-est{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0;border:1px solid var(--line2);margin-bottom:22px;overflow:hidden;animation:rise .45s both}
+.bn-est{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0;border:1px solid var(--line2);margin-bottom:22px;overflow:hidden}
 .bn-est-main{padding:22px 26px;background:radial-gradient(circle at 0 0,rgba(95,179,122,.16),transparent 60%),linear-gradient(160deg,#18222e,#0f151d)}
 .bn-sum{font:52px var(--display);color:var(--ok);letter-spacing:.02em;margin:6px 0 4px;text-shadow:0 0 26px rgba(95,179,122,.3)}
 .bn-est-side{display:grid;align-content:center;gap:6px;padding:22px 26px;border-left:1px dashed var(--line2);background:var(--panel)}
@@ -9,7 +9,7 @@
 .bn-h{font:15px var(--display);letter-spacing:.04em;margin:0 0 12px}
 .bn-slips{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .bn-slip{position:relative;overflow:hidden;display:grid;gap:6px;padding:16px 18px 14px;background:#efe9da;color:#231c12;box-shadow:0 10px 24px rgba(0,0,0,.4);
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),95% 100%,90% calc(100% - 8px),85% 100%,80% calc(100% - 8px),75% 100%,70% calc(100% - 8px),65% 100%,60% calc(100% - 8px),55% 100%,50% calc(100% - 8px),45% 100%,40% calc(100% - 8px),35% 100%,30% calc(100% - 8px),25% 100%,20% calc(100% - 8px),15% 100%,10% calc(100% - 8px),5% 100%,0 calc(100% - 8px));animation:rise .4s both}
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),95% 100%,90% calc(100% - 8px),85% 100%,80% calc(100% - 8px),75% 100%,70% calc(100% - 8px),65% 100%,60% calc(100% - 8px),55% 100%,50% calc(100% - 8px),45% 100%,40% calc(100% - 8px),35% 100%,30% calc(100% - 8px),25% 100%,20% calc(100% - 8px),15% 100%,10% calc(100% - 8px),5% 100%,0 calc(100% - 8px))}
 .bn-slip-t{font:600 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#5a5143;border-bottom:1px dashed rgba(35,28,18,.35);padding-bottom:6px}
 .bn-slip-s{font:700 28px "PT Serif",Georgia,serif}
 .bn-slip-m{display:flex;justify-content:space-between;align-items:center;font:12px var(--mono)}

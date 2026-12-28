@@ -118,7 +118,7 @@ const draftKey = () => DRAFT + (ME && ME.me ? ME.me.sid : "") + ":" + routePath(
 const SKIP_T = /^(file|password|search|hidden|checkbox|radio|submit|button|range|color|date)$/;
 const draftFields = () => [...document.querySelectorAll("#view textarea[id], #view input[id]")].filter((el) => !SKIP_T.test(el.type) && !/-q$/.test(el.id));
 function saveDraft() {
-  if (!ME || !document.getElementById("view")) return;
+  if (!ME || !$("#view") || $("#view").inert) return;  // inert — на екрані ще форма попередньої адреси
   SNAP.forEach((f) => { try { f(); } catch (e) {} });
   const v = {};
   for (const el of draftFields()) if (el.value.trim() && el.value !== el.defaultValue) v[el.id] = el.value;
@@ -152,7 +152,7 @@ function viewLogin(err) {
     <form data-f="login" autocomplete="on">
       <label class="f"><span>Static ID (номер жетона)</span><input class="i mono" id="lg-id" name="username" inputmode="numeric" autocomplete="username" required></label>
       <label class="f"><span>Код доступу</span><input class="i" id="lg-pw" name="password" type="password" autocomplete="current-password" required></label>
-      ${err ? `<p class="err">${esc(err)}</p>` : ""}
+      <p class="err" id="lg-err" role="alert">${esc(err || "")}</p>
       <button class="btn gold" type="submit" id="lg-btn">Увійти до системи</button>
     </form>
     <p class="botstate" id="botstate"><span class="spin"></span> Перевіряю зв'язок з ботом…</p>
@@ -178,6 +178,7 @@ async function doLogin() {
   const btn = $("#lg-btn");
   btn.disabled = true;
   btn.innerHTML = '<span class="spin"></span> Перевірка ролей у Discord…';
+  $("#lg-err").textContent = "";
   try {
     const r = await call("/api/login", { json: { sid: $("#lg-id").value.trim(), password: $("#lg-pw").value } });
     TOKEN = r.token;
@@ -185,7 +186,12 @@ async function doLogin() {
     if (r.multi) toast("У вас кілька ролей відділів — вхід до першого.");
     await boot();
   } catch (e) {
-    render(e.message);
+    if (!btn.isConnected) return render(e.message);
+    // форма лишається на місці: введений жетон не стирається, анімація входу не починається заново
+    $("#lg-err").textContent = e.message;
+    btn.disabled = false;
+    btn.textContent = "Увійти до системи";
+    $("#lg-pw").select();
   }
 }
 
@@ -214,6 +220,7 @@ const IC = {
   bonus: '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2 0 2.8 5.6 1.4 5.6 4.2 0 1.2-1.2 2.1-2.8 2.1-1.3 0-2.4-.6-2.9-1.5M12 6.3v1.5M12 16.9v1.4"/>',
   dept: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12.5l2.3 2.3 4.7-5"/>',
   cases: '<path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M8 13h8M8 16h5"/>',
+  find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   act: '<path d="M4 19V5m0 14h16M8 15l4-4 3 3 5-6"/>',
   rap: '<path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6"/>',
@@ -273,7 +280,7 @@ function viewShell(inner) {
     <div class="brand"><img src="sbu-logo.webp" alt="" width="46" height="46"><div><b>СОВА</b><span>ЄІС Служби безпеки штату NG</span></div></div>
     <div class="me"><span class="dp">${esc(ME.me.deptName)}</span><span class="nm">${esc(ME.me.name)}</span><span class="rk">${esc(ME.me.rankName)}</span>
       <div class="meta"><span>${esc(dp.s || "")}</span><span>№${ME.me.sid}</span></div></div>
-    <nav class="nav" aria-label="Розділи">
+    <nav class="nav" aria-label="Розділи"><i class="nav-pill" aria-hidden="true"></i>
       ${navShown().map(([k, l, , g], i, all) => { const on = cur === k;
         return `${!i || all[i - 1][3] !== g ? `<div class="sec">${g}</div>` : ""}<a href="#/${k}" data-a="nav" data-v="${k}"${on ? ' class="on" aria-current="page"' : ""}>${ico(k)}<span>${l}</span>${cnt(hubNav(k).reduce((s, n) => s + (badge[n[0]] || 0), 0))}</a>`; }).join("")}
       ${SOON.length && ME.me.dept !== "prosecutor" ? '<div class="sec">У розробці</div>' : ""}
@@ -287,7 +294,7 @@ function viewShell(inner) {
   <main class="main" style="--vc:${c}">
     <div class="fx-class"><span>ДЛЯ СЛУЖБОВОГО КОРИСТУВАННЯ</span><span class="r"><span class="live">ЗАХИЩЕНИЙ СЕАНС</span></span></div>
     <header class="top"><h2>${esc(TITLES[UI.view])}</h2>
-      <div class="right"><span class="fx-clock" id="fx-clock"></span><form class="docgo" data-f="docgo" role="search"><input class="i mono" id="docgo-q" list="docgo-l" placeholder="Розділ або № · Ctrl+K" autocomplete="off" aria-label="Перейти до розділу або документа за номером" aria-keyshortcuts="Control+K"><datalist id="docgo-l">${NAV.filter(navOk).map((n) => `<option value="${n[1]}">`).join("")}</datalist></form></div></header>
+      <div class="right"><span class="fx-clock" id="fx-clock"></span><button class="docgo" data-a="palette" aria-haspopup="dialog" aria-keyshortcuts="Control+K">${ico("find")}<span>Пошук</span><kbd>Ctrl K</kbd></button></div></header>
     ${ME.curator ? '<div class="note cur-note">👁 Наглядовий режим куратора: перегляд усіх розділів СБУ. Зміни — лише в адмін-панелі та схвалення відомостей премій. На сайті вас не видно.</div>' : ""}
     ${ME.banner ? `<div class="site-banner t-${esc(ME.banner.tone)}"><b>${BANNER_TONE[ME.banner.tone] || "📢"}</b><span>${esc(ME.banner.text)}</span></div>` : ""}
     ${inStaff.length > 1 ? `<nav class="hub" aria-label="Особовий склад">${inStaff.map(([k, l]) =>
@@ -1067,7 +1074,7 @@ addEventListener("scroll", () => {
   scrollT = setTimeout(() => { if (routePath() !== location.hash) return; try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {} }, 250);
 }, { passive: true });
 addEventListener("popstate", () => {
-  $("dialog.ask")?.close();
+  $("dialog.ask, dialog.pal")?.close();
   if (!TOKEN || !ME) return;
   const was = parseRoute(lastPath), now = parseRoute(location.hash);
   const sameScreen = was.view === now.view && was.parts.join("/") === now.parts.join("/");
@@ -1163,7 +1170,7 @@ async function boot() {
     if (!TOKEN) return render();
     // Бот перезапускається або тунель ще не піднявся: вхід збережено — чекаємо й пробуємо знову, а не показуємо екран входу
     if (e.status === 0 || e.status >= 500 || /зв'язку/.test(e.message)) {
-      $("#app").innerHTML = `<div class="login"><div class="login-card"><img src="sbu-logo.webp" alt="" width="120" height="120">
+      if (!$("#rejoin")) $("#app").innerHTML = `<div class="login" id="rejoin"><div class="login-card"><img src="sbu-logo.webp" alt="" width="120" height="120">
         <h1>ЄІС «СОВА»</h1><p class="sub"><span class="spin"></span> Відновлюю зв'язок із ботом… Вхід збережено, сторінка відкриється автоматично.</p></div></div>`;
       return setTimeout(boot, 5000);
     }
@@ -1173,6 +1180,40 @@ async function boot() {
   fromHistory = true;  // перший екран — замінити запис, а не додавати
   await render();
 }
+
+// Оболонка (меню, шапка) не перебудовується: у старій змінюється лише те, що відрізняється від нової.
+// keep — #view, який лишається як є, поки їдуть свіжі дані
+function morph(a, b, keep) {
+  if (a.id === "fx-clock" || a.className === "nav-pill" || a.isEqualNode(b)) return;
+  if (a.nodeName !== b.nodeName || a.id !== b.id || a.id === "view") return a.replaceWith(b);
+  if (a.nodeType !== 1) { a.data = b.data; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  const end = keep && keep.parentNode === a ? keep : null;  // #view — останній у .main
+  const was = [...a.childNodes].filter((n) => n !== end), now = [...b.childNodes].filter((n) => !end || n.id !== "view");
+  now.forEach((n, i) => { if (was[i]) morph(was[i], n, keep); else a.insertBefore(n, end); });
+  was.slice(now.length).forEach((n) => n.remove());
+}
+function paintShell(html, keep) {
+  const old = $(".shell");
+  if (!old) { $("#app").innerHTML = html; return; }
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  morph(old, t.content.firstElementChild, keep);
+}
+// підсвітка активного пункту меню переїжджає, а не блимає
+function placePill() {
+  const pill = $(".nav-pill"), on = $("nav.nav a.on");
+  if (!pill) return;
+  pill.hidden = !on;
+  if (!on) return;
+  const first = !pill.style.width;
+  if (first) pill.style.transition = "none";
+  Object.assign(pill.style, { translate: `${on.offsetLeft}px ${on.offsetTop}px`, width: on.offsetWidth + "px", height: on.offsetHeight + "px" });
+  if (first) { void pill.offsetWidth; pill.style.transition = ""; }
+}
+addEventListener("resize", placePill);
+document.fonts?.ready.then(placePill);  // зі справжнім шрифтом пункти трохи іншої висоти
 
 async function render(err) {
   if (!TOKEN || !ME) {
@@ -1188,12 +1229,19 @@ async function render(err) {
   // та сама сторінка (дія над документом, фільтр) — показуємо попередній вміст і повертаємо прокрутку, а не «Завантаження…» зверху
   const same = !!$("#view") && LAST_PATH === routePath();
   const back = fromHistory ? (history.state && history.state.y) || 0 : null;  // «Назад» — на те саме місце
-  const y = scrollY, prev = same ? $("#view").innerHTML : null;
+  const y = scrollY, cur = $("#view");
   const path = routePath(), saved = same || UI.view === "game" ? undefined : PAGES.get(path);  // тренажери самі запускають код на своїй сторінці
   const nav = $("nav.nav"), side = $(".side"), navAt = nav && [side.scrollTop, nav.scrollLeft], navFocus = nav && nav.contains(document.activeElement), hubFocus = !!document.activeElement?.closest(".hub");
+  // інша вкладка чи документ того ж розділу — попередній вміст лишається, доки не приїде новий
+  const stay = same || (!!cur && saved === undefined && UI.view !== "game" && cur.dataset.v === UI.view);
   try {
-    $("#app").innerHTML = viewShell(same ? prev : saved ?? loading);
-    if (same) { $("#view").dataset.quiet = "1"; scrollTo(0, y); }
+    paintShell(viewShell(stay ? "" : saved ?? loading), stay ? cur : null);
+    if (stay) {
+      cur.dataset.quiet = "1";
+      cur.inert = !same;
+      cur.toggleAttribute("aria-busy", false);
+      if (same) scrollTo(0, y); else cur.setAttribute("aria-busy", "true");
+    }
     else if (saved !== undefined) {
       $("#view").setAttribute("aria-busy", "true");
       $("#view").querySelectorAll("form").forEach((f) => { f.inert = true; });  // введене в стару форму зникло б разом із нею
@@ -1212,14 +1260,16 @@ async function render(err) {
     if (UI.view === view && $("#view")) {
       const now = scrollY;  // поки їхали дані, людина могла прогорнути сторінку
       if (saved !== undefined) $("#view").dataset.quiet = "1";
+      $("#view").inert = false;
+      $("#view").dataset.v = view;
       $("#view").innerHTML = html; holdSide();
-      if (same || saved !== undefined) scrollTo(0, now); else if (back !== null) scrollTo(0, back);
+      if (same || saved !== undefined) scrollTo(0, now); else if (back !== null || stay) scrollTo(0, back || 0);
       // екрани з формами не запам'ятовуємо (чернетка, таймер іспиту); на головній форма другорядна — там вона лише вимкнена до оновлення
       if (view === "home" || !html.includes("<form")) PAGES.set(routePath(), html); else PAGES.delete(routePath());
     }
   } catch (e) {
     if (gen !== RENDER_GEN) return;
-    if ($("#view")) $("#view").innerHTML = `<p class="note bad">${esc(e.message)}</p>`;
+    if ($("#view")) { $("#view").inert = false; $("#view").innerHTML = `<p class="note bad">${esc(e.message)}</p>`; }
   }
   if (!TOKEN || !ME) return;  // сесія завершилась, поки чекали: уже показано вхід
   $("#view")?.removeAttribute("aria-busy");
@@ -1232,6 +1282,7 @@ async function render(err) {
 function keepNav(at, focus) {
   const nav = $("nav.nav"), on = nav.querySelector(".on");
   if (at) { $(".side").scrollTop = at[0]; nav.scrollLeft = at[1]; }
+  placePill();
   if (!on) return;
   const n = nav.getBoundingClientRect(), o = on.getBoundingClientRect();
   const side = $(".side"), below = o.bottom - side.getBoundingClientRect().bottom;
@@ -1294,7 +1345,62 @@ function docPath(q) {
   return m && DOC_PATHS[m[1]] ? DOC_PATHS[m[1]].replace("{}", m[2]) : null;
 }
 
+/* ---------------- швидкий пошук (Ctrl+K): розділ, часта дія або документ за номером ---------------- */
+function paletteItems() {
+  const p = ME.pending || {}, ok = (v) => navOk(NAV.find((n) => n[0] === v));
+  return [
+    ["Новий звіт", "act/new", true], ["Рапорт на підвищення", "rap/new/promo", !!ME.promo], ["Рапорт на відпустку", "rap/new/vac", true],
+    ["Звіти на перевірку", "act/review", p.acts], ["Рапорти на розгляд", "rap/review", p.raps],
+  ].filter(([, path, on]) => on && ok(path.split("/")[0])).map(([t, path, n]) => ({ t, path, ic: path.split("/")[0], k: n === true ? "Дія" : `Чекають: ${n}` }))
+    .concat(NAV.filter(navOk).map(([v, t]) => ({ t, path: v, ic: v, k: "Розділ" })));
+}
+function openPalette() {
+  if ($("dialog[open]")) return;
+  const all = paletteItems(), d = document.createElement("dialog"), low = (s) => s.toLowerCase().replace(/[’ʼ`]/g, "'");
+  let list = all, at = 0;
+  d.className = "pal"; d.setAttribute("aria-label", "Швидкий пошук");
+  d.innerHTML = `<input class="pal-q" role="combobox" aria-expanded="true" aria-controls="pal-l" aria-label="Розділ, дія або номер документа" placeholder="Розділ, дія або № документа" autocomplete="off" spellcheck="false">
+    <ul id="pal-l" role="listbox" aria-label="Результати"></ul><p class="pal-none" role="status" hidden>Нічого не знайдено. Спробуйте назву розділу або номер, напр. ЗВТ-0042.</p>`;
+  const inp = d.querySelector("input"), ul = d.querySelector("ul");
+  const mark = () => {
+    [...ul.children].forEach((li, i) => li.setAttribute("aria-selected", i === at));
+    inp.setAttribute("aria-activedescendant", list.length ? "pal-" + at : "");
+    ul.children[at]?.scrollIntoView({ block: "nearest" });
+  };
+  const draw = () => {
+    ul.innerHTML = list.map((x, i) => `<li id="pal-${i}" role="option">${ico(x.ic)}<span>${esc(x.t)}</span><small>${esc(x.k)}</small></li>`).join("");
+    d.querySelector(".pal-none").hidden = list.length > 0;
+    mark();
+  };
+  const go = (x) => {
+    if (!x) return;
+    d.close();
+    if (DIRTY && !confirm("Є незбережені зміни у формі. Вийти без збереження?")) return;
+    DIRTY = false;
+    A.goto({ dataset: { path: x.path } });
+  };
+  inp.oninput = () => {
+    const words = low(inp.value).split(/\s+/).filter(Boolean), doc = docPath(inp.value), v = doc && doc.split("/")[0];
+    list = all.filter((x) => words.every((w) => low(x.t).includes(w)));
+    if (doc && navOk(NAV.find((n) => n[0] === v))) list.unshift({ t: `Відкрити ${inp.value.trim().toUpperCase()}`, path: doc, ic: v, k: "Документ" });
+    at = 0; draw();
+  };
+  inp.onkeydown = (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && list.length) { e.preventDefault(); at = (at + step + list.length) % list.length; mark(); }
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(list[at]); }
+  };
+  ul.onmousemove = (e) => { const i = [...ul.children].indexOf(e.target.closest("li")); if (i >= 0 && i !== at) { at = i; mark(); } };
+  ul.onclick = (e) => { const i = [...ul.children].indexOf(e.target.closest("li")); if (i >= 0) go(list[i]); };
+  d.onclick = (e) => { if (e.target === d) d.close(); };  // клік повз вікно
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  draw();
+  d.showModal();
+}
+
 const A = {
+  palette: openPalette,
   goto: (b) => { applyRoute("#/" + (b.dataset.path || "home")); render(); scrollTo(0, 0); },
   nav: (b) => { UI.view = b.dataset.v; UI.rapId = null; HOOKS.forEach((f) => f(UI.view)); render(); scrollTo(0, 0); },
   go: (b) => { UI.actId = null; UI.view = b.dataset.v; if (b.dataset.tab) UI.tabs[b.dataset.v] = b.dataset.tab; render(); scrollTo(0, 0); },
@@ -1418,17 +1524,6 @@ const F = {
       render();
     } catch (e) { toast(e.message, 1); btn.disabled = false; btn.textContent = "📢 Опублікувати"; }
   },
-  docgo: () => {
-    const inp = $("#docgo-q"), q = inp.value.trim().toLowerCase(), sec = q && NAV.filter(navOk).find((n) => n[1].toLowerCase().startsWith(q));
-    const path = docPath(inp.value) || (sec && sec[0]);
-    if (!path) return toast("Вкажіть розділ або номер документа, напр. Премії, ЗВТ-0042, РАП-13, КФ-7", 1);
-    inp.value = "";
-    if (DIRTY && !confirm("Є незбережені зміни у формі. Вийти без збереження?")) return;
-    DIRTY = false;
-    applyRoute("#/" + path);
-    render();
-    scrollTo(0, 0);
-  },
   cs: async (f) => {
     const b = f.querySelector("[type=submit]"), v = $("#cs-in").value.trim();
     if (!v) return toast("Вкажіть позивний", 1);
@@ -1478,8 +1573,8 @@ document.addEventListener("input", (e) => {
   if (p) p.textContent = e.target.value.replace(/\s+/g, "").toUpperCase().slice(0, 16) || "ПОЗИВНИЙ";
 });
 addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyK" || !$("#docgo-q")) return;
-  e.preventDefault(); $("#docgo-q").focus(); $("#docgo-q").select();
+  if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyK" || !$(".shell")) return;
+  e.preventDefault(); openPalette();
 });
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; if (b.matches("a[href]") && (e.ctrlKey || e.metaKey || e.shiftKey)) return; const ln = e.target.closest("a[href], select, input, textarea"); if (ln && ln !== b && b.contains(ln)) return; const f = A[b.dataset.a]; if (f) { e.preventDefault(); if (leaveOk(b)) f(b); } });
 document.addEventListener("submit", (e) => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const h = F[f.dataset.f]; if (h) h(f, e); });

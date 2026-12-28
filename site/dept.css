@@ -8,8 +8,7 @@
 
 .dp-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:auto 1fr auto;gap:22px;align-items:center;padding:22px 26px;margin-bottom:16px;
   border:1px solid var(--line2);border-left:5px solid var(--dc);
-  background:radial-gradient(circle at 95% 0%,color-mix(in srgb,var(--dc) 22%,transparent),transparent 50%),repeating-linear-gradient(135deg,rgba(255,255,255,.012) 0 2px,transparent 2px 7px),var(--panel);
-  animation:rise .45s both}
+  background:radial-gradient(circle at 95% 0%,color-mix(in srgb,var(--dc) 22%,transparent),transparent 50%),repeating-linear-gradient(135deg,rgba(255,255,255,.012) 0 2px,transparent 2px 7px),var(--panel)}
 .dp-emb{display:grid;place-items:center;min-width:96px;height:96px;padding:0 12px;border:2px solid var(--dc);color:var(--dc);font:26px var(--display);letter-spacing:.04em;
   box-shadow:inset 0 0 26px color-mix(in srgb,var(--dc) 25%,transparent),0 0 24px color-mix(in srgb,var(--dc) 20%,transparent);clip-path:polygon(12% 0,88% 0,100% 12%,100% 88%,88% 100%,12% 100%,0 88%,0 12%)}
 .dp-id h2{font:28px var(--display);letter-spacing:.03em;margin:4px 0 10px}
@@ -19,7 +18,7 @@
 .dp-stamp{font:600 11px var(--mono);letter-spacing:.16em;line-height:1.5;text-align:center;color:#e07b74;border:2px solid rgba(212,96,90,.7);padding:6px 12px;rotate:8deg}
 
 .dp-kpi{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:16px}
-.dp-kpi .k{--kc:var(--fg);position:relative;display:grid;gap:2px;padding:14px 16px;border:1px solid var(--line);background:var(--panel);animation:rise .45s both}
+.dp-kpi .k{--kc:var(--fg);position:relative;display:grid;gap:2px;padding:14px 16px;border:1px solid var(--line);background:var(--panel)}
 .dp-kpi .k::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;background:var(--kc);opacity:.8}
 .dp-kpi .k span{font:10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .dp-kpi .k b{font:32px var(--display);color:var(--kc);line-height:1.15}
@@ -64,7 +63,7 @@
 /* перемикач періоду й кнопка тижневого звіту */
 .dp-side{display:grid;gap:12px;justify-items:center}
 .dp-period{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-4px 0 16px}
-.dp-period button{padding:8px 18px;border:1px solid var(--line2);border-radius:3px;background:var(--bg2);color:var(--muted);cursor:pointer;font:600 11.5px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.dp-period button{padding:8px 18px;border:1px solid var(--line2);border-radius:var(--rs);background:var(--bg2);color:var(--muted);cursor:pointer;font:600 11.5px var(--mono);letter-spacing:.1em;text-transform:uppercase}
 .dp-period button.on{color:var(--gold-ink);background:var(--gold);border-color:var(--gold)}
 .dp-period .muted{margin-left:auto}
 @media (max-width:760px){.dp-side{justify-items:start}.dp-period .muted{margin-left:0;width:100%}}

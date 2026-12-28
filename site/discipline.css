@@ -1,5 +1,5 @@
 /* Дисципліна: панель доган, накази про стягнення, бланк наказу. */
-.ns-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);border:1px solid var(--line2);margin-bottom:18px;animation:rise .45s both}
+.ns-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);border:1px solid var(--line2);margin-bottom:18px}
 .ns-lights{display:grid;justify-items:center;gap:8px;padding:20px;background:radial-gradient(circle at 50% 0,rgba(212,96,90,.12),transparent 70%),var(--panel)}
 .ns-dots{display:flex;gap:16px;margin:6px 0}
 .ns-dots i{width:34px;height:34px;border-radius:50%;border:2px solid var(--line2);background:#141a24;box-shadow:inset 0 2px 6px rgba(0,0,0,.6)}
@@ -15,7 +15,7 @@
 .ns-clean{border-color:rgba(95,179,122,.4);color:var(--ok)}
 
 .ns-list{display:grid;gap:14px}
-.ns{--sv:var(--warn);position:relative;overflow:hidden;background:#efe9da;color:#231c12;border-left:6px solid var(--sv);box-shadow:0 10px 26px rgba(0,0,0,.4);animation:rise .4s both}
+.ns{--sv:var(--warn);position:relative;overflow:hidden;background:#efe9da;color:#231c12;border-left:6px solid var(--sv);box-shadow:0 10px 26px rgba(0,0,0,.4)}
 .ns.sev-low{--sv:#8a8070}.ns.sev-mid{--sv:#c98a2a}.ns.sev-high{--sv:#b8402f}.ns.sev-crit{--sv:#7d1410}
 .ns:not(.on){opacity:.82}
 .ns header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid rgba(35,28,18,.2)}
@@ -60,7 +60,7 @@
 /* ===== Журнал наказів — реєстр НС у стилі СБУ ===== */
 .nsj{display:grid;gap:16px}
 .nsj-head{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:18px;align-items:center;padding:18px 22px;overflow:hidden;
-  border:1px solid var(--line2);border-top:3px solid var(--gold);background:linear-gradient(110deg,rgba(201,160,90,.10),transparent 55%),var(--panel);animation:rise .4s both}
+  border:1px solid var(--line2);border-top:3px solid var(--gold);background:linear-gradient(110deg,rgba(201,160,90,.10),transparent 55%),var(--panel)}
 .nsj-head::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 22px,rgba(201,160,90,.035) 22px 23px)}
 .nsj-emb{width:64px;height:64px;object-fit:contain;filter:drop-shadow(0 6px 16px rgba(201,160,90,.25))}
 .nsj-head h2{font:22px var(--display);letter-spacing:.02em;margin:6px 0 4px;color:var(--fg)}
@@ -85,7 +85,7 @@
 /* скарги: досьє */
 .nsa{display:grid;gap:14px}
 .nsa-card{--sv:var(--warn);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);border:1px solid var(--line2);border-left:4px solid var(--warn);
-  background:linear-gradient(90deg,rgba(217,162,61,.07),transparent 40%),var(--panel);animation:rise .4s both}
+  background:linear-gradient(90deg,rgba(217,162,61,.07),transparent 40%),var(--panel)}
 .nsa-left{display:grid;gap:14px;align-content:start;padding:18px 20px;border-right:1px dashed var(--line2)}
 .nsa-right{padding:18px 20px;background:rgba(0,0,0,.18)}
 .nsa-right .ns{box-shadow:0 6px 18px rgba(0,0,0,.35)}

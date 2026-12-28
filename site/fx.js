@@ -31,9 +31,9 @@
     el.onclick = close;
     (function next() {
       if (done) return;
-      if (i >= lines.length) return setTimeout(close, 700);
+      if (i >= lines.length) return setTimeout(close, 350);
       pre.innerHTML += lines[i++] + "\n";
-      setTimeout(next, i < 3 ? 220 : 170);
+      setTimeout(next, 90);
     })();
   }
 
@@ -46,7 +46,6 @@
     ring.className = "fx-ring";
     img.replaceWith(ring);
     ring.append(img);
-    card.querySelector("h1")?.classList.add("fx-glitch");
     card.insertAdjacentHTML("afterbegin", '<span class="fx-grif">ДСК</span>');
     card.insertAdjacentHTML("beforeend", `<div class="fx-meta"><span>ВУЗОЛ: NG-SBU-01</span><span id="fx-lt">${kyiv({ hour: "2-digit", minute: "2-digit" })}</span></div>`);
   }
@@ -57,7 +56,7 @@
     el.className = "fx-granted";
     el.innerHTML = "<div>ДОСТУП НАДАНО<span>ЛАСКАВО ПРОСИМО ДО СИСТЕМИ</span></div>";
     document.body.append(el);
-    setTimeout(() => el.remove(), 1600);
+    setTimeout(() => el.remove(), 1100);
   }
 
   // міняємо сам текст, а не вузли: інакше кожна секунда годинника будить спостерігачів fx.js і search.js
