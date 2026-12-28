@@ -170,6 +170,7 @@ async def meta(request):
         "opsDepts": OPS_DEPTS,
         "acts": {k: {"n": v[0], "p": c[k], "d": v[2], "art": v[3], "off": k in core.ACTS_OFF} for k, v in ACTS.items()},
         "rapTypes": RAP_TYPES,
+        "orderTo": True,  # бот уміє адресувати накази відділам і людині; без цього сайт такого вибору не дає
     })
 
 

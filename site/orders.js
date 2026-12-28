@@ -89,6 +89,8 @@ S.docImageFns.np = apImage;
 
 /* ---------- накази Голови / Заступника (НГ-…): видають звання 14–15, адресат — усі, відділи або одна людина ---------- */
 const fs = { title: "", body: "", to: "all", depts: [], sid: "" };
+// старий бот не знає адресата й оголосив би закритий наказ усім — тоді вибору немає
+const canTo = () => !!S.META().orderTo;
 const TO = { all: ["Весь особовий склад", "Загальний канал, тег ролі СБУ"], depts: ["Окремі відділи", "Лише закриті канали цих відділів"], person: ["Одна особа", "Загальний канал, тег лише цієї людини"] };
 const ngTo = () => { const p = (S.cache.apStaff || []).find((x) => String(x.sid) === String(fs.sid));
   return fs.to === "depts" ? fs.depts.map((k) => S.META().depts[k].s).join(", ") || "оберіть відділи" : fs.to === "person" ? (p ? `${p.name} · №${p.sid}` : "оберіть співробітника") : "Увесь особовий склад СБУ"; };
@@ -177,7 +179,7 @@ function row(x, on) {
   return `<article class="od-it s-${x.status}${o.canAct ? " act" : ""}"><button data-a="odopen" data-k="${x.k}" data-id="${x.id}"${on ? ' aria-current="true"' : ""}>
     <span class="od-no">${x.no}</span><span class="od-st">${o.canAct ? "Чекає на вас" : STAMP[x.status]}</span>
     <b>${esc(np ? o.name : o.title)}</b>
-    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}` : `${o.to === "depts" ? "Лише для: " : ""}${esc(o.toName)}`}</span>
+    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}` : `${o.to === "depts" ? "Лише для: " : ""}${esc(o.toName || "Увесь особовий склад СБУ")}`}</span>
     <time>${fmtDT(o.t)}</time></button><span hidden>${esc(find.filter(Boolean).join(" "))}</span></article>`;
 }
 
@@ -236,7 +238,7 @@ async function npForm() {
 async function ngForm() {
   const staff = S.cache.apStaff = await S.cached("/api/structure"), D = S.META().depts;
   return `<div class="grid2 rap-wrap"><form class="card" data-f="ngsave"><header><h3>Новий наказ Голови СБУ</h3></header>
-      <div class="od-kinds" role="group" aria-label="Кому адресовано наказ">${Object.entries(TO).map(([k, [n, h]]) => `<button type="button" data-a="ngto" data-v="${k}" aria-pressed="${fs.to === k}"><b>${n}</b><span>${h}</span></button>`).join("")}</div>
+      ${canTo() ? `<div class="od-kinds" role="group" aria-label="Кому адресовано наказ">${Object.entries(TO).map(([k, [n, h]]) => `<button type="button" data-a="ngto" data-v="${k}" aria-pressed="${fs.to === k}"><b>${n}</b><span>${h}</span></button>`).join("")}</div>` : '<p class="note">Вибір відділів або особи з\'явиться після оновлення бота. Зараз наказ буде оголошено всьому особовому складу.</p>'}
       ${fs.to === "depts" ? `<div class="od-depts" role="group" aria-label="Відділи">${OPS().map((k) => `<button type="button" style="--c:${D[k].color}" data-a="ngdept" data-v="${k}" aria-pressed="${fs.depts.includes(k)}">${esc(D[k].s)}</button>`).join("")}</div>
       <p class="note">У каналі кожного відділу бот тегне роль відділу, начальника й заступника. На сайті наказ побачать лише ці відділи та керівництво СБУ.</p>` : ""}
       <div class="form-grid">${fs.to === "person" ? `<label class="f wide"><span>Кому</span><select class="i" data-ng="sid"><option value="">— оберіть —</option>${staff.filter((x) => !["curator", "prosecutor"].includes(x.dept))
@@ -361,7 +363,7 @@ S.forms.ngsave = async (f) => {
   b.disabled = true;
   try {
     const r = await call("/api/orders/free", { json: fs });
-    if (r.missed.length) alert(`Наказ збережено, але в Discord не надіслано в ${r.missed.join(", ")}. Перевірте, чи бот бачить канал і може в ньому писати.`); else toast("Наказ оголошено");
+    if ((r.missed || []).length) alert(`Наказ збережено, але в Discord не надіслано в ${r.missed.join(", ")}. Перевірте, чи бот бачить канал і може в ньому писати.`); else toast("Наказ оголошено");
     const o = (await call("/api/orders/free").catch(() => [])).find((x) => x.id === r.id);
     if (o) await S.docImage("ng", r.id, ngA4(o));
     Object.assign(fs, { title: "", body: "", to: "all", depts: [], sid: "" }); openDoc("ng", r.id);

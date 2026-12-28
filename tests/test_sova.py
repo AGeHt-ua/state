@@ -518,6 +518,9 @@ class OrderAudienceTests(SovaCase):
         self.assertEqual(self.sent[1], ("orders", " ".join(f"<@&{r}>" for r in config.MENTIONS["order"])))
         self.assertEqual(set(await self.sees(5)), {a["id"], o["id"]})
 
+    async def test_site_knows_bot_supports_audience(self):
+        self.assertIs((await (await self.client.get("/api/meta")).json())["orderTo"], True)
+
     async def test_bad_audience(self):
         for kw in ({"to": "depts"}, {"to": "depts", "depts": ["lead"]}, {"to": "depts", "depts": ["orv", "x"]}, {"to": "person"}, {"to": "person", "sid": 999}, {"to": "person", "sid": 9}, {"to": "zzz"}):
             await self.issue(400, **kw)
