@@ -485,8 +485,8 @@ def _mgmt_act(actor: dict, a: dict) -> bool | None:
 def can_approve_act(actor: dict, a: dict) -> bool:
     if a["by_sid"] == actor["sid"] or a["status"] != "wait":
         return False
-    import wtasks  # звіт, що рахується в завдання тижня, — підтверджує керівництво, що ставить завдання
-    if wtasks.counts_in_task(a["type"], a.get("t")):
+    import wtasks  # власне завдання тижня — підтверджує керівництво, що ставить завдання; звичайний звіт — як завжди, навіть якщо рахується в завдання
+    if wtasks.is_task_type(a["type"]):
         return wtasks.approver_ok(actor)
     if (m := _mgmt_act(actor, a)) is not None:
         return m

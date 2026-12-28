@@ -66,7 +66,7 @@ async function listView() {
 function repForm(x) {
   const I = x.actInfo || {};
   return `<form class="card form-grid" data-f="wtrep" id="wt-rep"><header class="wide"><h3>📨 Подати звіт за завданням</h3>
-      <div class="muted small">${x.mode === "act" ? `Службовий звіт «${esc(x.actName)}» — за цей тиждень підтверджує Голова, Заступник Голови або Куратор.` : "Звіт за власним завданням — підтверджує Голова, Заступник Голови або Куратор."}
+      <div class="muted small">${x.mode === "act" ? `Звичайний службовий звіт «${esc(x.actName)}» — перевіряє керівник, як завжди.` : "Звіт за власним завданням — підтверджує Голова, Заступник Голови або Куратор."}
         Після підтвердження: +${x.pts} б. і +1 до цілі.</div></header>
     <label class="f"><span>Дата і час</span><input class="i" id="wr-t" type="datetime-local" value="${KYIV.input(Date.now())}"></label>
     ${I.patrol ? '<label class="f"><span>Блоків патрулювання по 30 хв</span><input class="i" id="wr-qty" type="number" min="1" max="12" value="1"></label>' : ""}
