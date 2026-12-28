@@ -372,6 +372,40 @@ class ReviewPointsTests(SovaCase):
         self.assertEqual(await self.pts(14), 2)
 
 
+class WeekTaskTests(SovaCase):
+    async def task(self, week, title="Air-drop", status="open", repeat=0):
+        return await db.run("INSERT INTO wtasks(week,cat,title,mode,pts,target,status,repeat) VALUES(?,'easy',?,'custom',2,3,?,?)", week, title, status, repeat)
+
+    async def report(self, u, tid, when):
+        return (await core.create_act(u, {"type": f"wt{tid}", "evidence": "https://x.test/a", "t": when}))["type"]
+
+    async def test_report_goes_to_the_same_task_of_the_event_week(self):
+        u, cur, prev = await self.user(3), core.week_start(0), core.week_start(1)
+        now = cur + 3600_000   # понеділок, 01:00: завдання минулого тижня ще у списку
+        old, gone, new = await self.task(prev, status="done"), await self.task(cur, status="cancel"), await self.task(cur, "Air-Drop")
+        other = await self.task(prev, "Інше завдання")
+        with mock.patch.object(wtasks, "now_ms", lambda: now), mock.patch.object(core, "now_ms", lambda: now):
+            await wtasks.register()
+            self.assertIn(wtasks.week_label(prev), core.ACTS[f"wt{old}"][0])
+            self.assertNotIn(wtasks.week_label(cur), core.ACTS[f"wt{new}"][0])
+            for tid in (old, gone, new):
+                self.assertEqual(await self.report(u, tid, now), f"wt{new}")
+            self.assertEqual(await self.report(u, new, cur - 3600_000), f"wt{old}")   # подія неділі
+            with self.assertRaises(core.Fail):
+                await self.report(u, other, now)
+
+    async def test_weekly_repeat_does_not_duplicate_a_manual_task(self):
+        cur, prev = core.week_start(0), core.week_start(1)
+        old, manual = await self.task(prev, repeat=1), await self.task(cur, "Air-Drop")
+        await self.task(prev, "Лекція", repeat=1)
+        with mock.patch.object(wtasks, "refresh_board", mock.AsyncMock()), mock.patch.object(wtasks, "ping", mock.AsyncMock()):
+            await wtasks.rollover(cur)
+            await wtasks.rollover(cur)
+        rows = await db.all("SELECT id, title, repeat, parent FROM wtasks WHERE week=? ORDER BY id", cur)
+        self.assertEqual([r["title"] for r in rows], ["Air-Drop", "Лекція"])
+        self.assertEqual((rows[0]["id"], rows[0]["repeat"], rows[0]["parent"]), (manual, 1, old))
+
+
 class ProtocolTests(SovaCase):
     DATA = {"place": "Vinewood", "who": "Іван Тест", "arts": ["263"], "desc": "Затримано на місці злочину зі зброєю.", "rights": True,
             "video": "https://example.com/v", "decision": "short", "term": 5, "team": [2, 2, 1, 4], "photo": "abc"}

@@ -80,10 +80,21 @@ async def register():
         active = r["status"] in ("open", "done") and r["week"] <= now < week_end(r["week"]) + GRACE
         if not active and k not in used:
             continue
-        ACTS[k] = (f"Завдання тижня: {r['title']}", int(r["pts"] or 0), "all", False)
+        late = active and now >= week_end(r["week"])  # минулий тиждень, доба на звіт за неділю: у списку видно, що це не нове завдання
+        ACTS[k] = (f"Завдання тижня{' ' + week_label(r['week']) if late else ''}: {r['title']}", int(r["pts"] or 0), "all", False)
         _meta[k] = {"id": r["id"], "week": r["week"], "status": r["status"]}
         if not active:
             core.ACTS_OFF.add(k)
+
+
+async def resolve(k: str, when: int) -> str:
+    """Завдання з такою самою назвою в тижні події: минулотижневе чи скасоване «Air-drop» у списку не має давати помилку,
+    якщо на потрібний тиждень таке завдання є."""
+    rows = await db.all("SELECT id, week, title, status FROM wtasks WHERE mode='custom'")
+    me = next((r for r in rows if f"{PREFIX}{r['id']}" == k), None)
+    fit = [r for r in rows if me and r["title"].casefold() == me["title"].casefold() and r["status"] in ("open", "done")
+           and r["week"] <= when < week_end(r["week"]) and now_ms() < week_end(r["week"]) + GRACE]
+    return k if not fit or me in fit else f"{PREFIX}{fit[-1]['id']}"
 
 
 def check_report(k: str, when: int):
@@ -535,6 +546,11 @@ async def rollover(cur: int):
     made = []
     for t in await db.all("SELECT * FROM wtasks WHERE week=? AND repeat=1 AND status NOT IN ('deleted','cancel')", prev):
         if await db.one("SELECT id FROM wtasks WHERE parent=? AND week=?", t["id"], cur):
+            continue
+        same = next((r for r in await db.all("SELECT id, title FROM wtasks WHERE week=? AND status NOT IN ('deleted','cancel')", cur)
+                     if r["title"].casefold() == t["title"].casefold()), None)
+        if same:  # таке завдання на новий тиждень уже поставили вручну — не дублюємо, далі повторюється воно
+            await db.run("UPDATE wtasks SET repeat=1, parent=? WHERE id=?", t["id"], same["id"])
             continue
         made.append(await db.run("INSERT INTO wtasks(week,cat,title,descr,mode,act,pts,target,status,repeat,parent,by_sid,created,updated) "
                                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", cur, t["cat"], t["title"], t["descr"], t["mode"], t["act"], t["pts"],

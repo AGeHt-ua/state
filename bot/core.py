@@ -1102,6 +1102,13 @@ async def create_act(u: dict, body: dict, protocol: bool = False) -> dict:
         raise Fail("Службові звіти подає особовий склад СБУ.", 403)
     if t in PZ_ACTS and not protocol:
         raise Fail("Затримання оформлюється протоколом: Звіти → Протоколи затримання. Звіт і бали створяться автоматично.")
+    try:
+        when = int(body.get("t") or now_ms())
+    except (TypeError, ValueError):
+        when = now_ms()
+    import wtasks
+    if wtasks.is_task_type(t):
+        t = await wtasks.resolve(t, min(when, now_ms()))
     if t not in ACTS or not (protocol or act_allowed(u, t)):
         raise Fail("Цей тип дії недоступний для вашої посади або відділу.")
     ev = str(body.get("evidence", "")).strip()[:500]
@@ -1120,13 +1127,8 @@ async def create_act(u: dict, body: dict, protocol: bool = False) -> dict:
         if len(custom) < 3:
             raise Fail("Впишіть, яку саме дію виконано (тип дії для «Інше»).")
         qty = 0  # бали поставить перевіряючий
-    try:
-        when = int(body.get("t") or now_ms())
-    except (TypeError, ValueError):
-        when = now_ms()
     if when < now_ms() - 7 * DAY and not protocol:  # звіт «заднім числом» потрапив би в уже закритий тиждень (бали, премії)
         raise Fail("Звіт подається не пізніше ніж через 7 діб після події.")
-    import wtasks
     if wtasks.is_task_type(t):
         wtasks.check_report(t, min(when, now_ms()))
     dept = "press" if ACTS[t][2] == ["press"] else u["dept"]
