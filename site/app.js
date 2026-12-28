@@ -452,7 +452,7 @@ async function vHome() {
 
 
 /* ---------------- новини (головна) ---------------- */
-// Інформаційний бюлетень СБУ: головна новина — великим блоком, решта — картками. Публікують керівництво й Прес-служба;
+// Інформаційний бюлетень СБУ: остання новина — великим блоком, решта — картками під «Попередні новини» (згорнуто). Публікують керівництво й Прес-служба;
 // новина одночасно йде в канал Discord зі згадкою ролі СБУ
 const NEWS_MORE = 280;  // довгий текст згортається
 const newsNo = (id) => `НВ-${String(id).padStart(4, "0")}`;
@@ -486,14 +486,15 @@ function newsCard(N) {
     ${form}
     ${lead ? `<article class="nw-lead">${pic(lead, "nw-lead-pic")}<span class="nw-flag">Головне</span>
         <div class="nw-lead-body">${meta(lead)}<h4>${esc(lead.title)}</h4>${text(lead, NEWS_MORE * 2)}${by(lead)}</div></article>
-      ${rest.length ? `<div class="nw-grid">${rest.map((n) => `<article class="nw-it">${pic(n, "nw-pic")}
-        <div class="nw-body">${meta(n)}<h4>${esc(n.title)}</h4>${text(n, NEWS_MORE / 2)}${by(n)}</div></article>`).join("")}</div>` : ""}`
+      ${rest.length ? `<details class="nw-old" ${UI.newsAll ? "open" : ""}><summary data-a="newsall">Попередні новини <i>${rest.length}</i></summary><div class="nw-grid">${rest.map((n) => `<article class="nw-it">${pic(n, "nw-pic")}
+        <div class="nw-body">${meta(n)}<h4>${esc(n.title)}</h4>${text(n, NEWS_MORE / 2)}${by(n)}</div></article>`).join("")}</div></details>` : ""}`
       : `<div class="nw-empty"><img src="sbu-logo.webp" alt=""><span>Нових випусків поки немає</span></div>`}
   </section>`;
 }
 // картинки новин: посилання Discord на файл беремо окремим запитом (токен в адресі не світиться)
 async function loadNewsImgs() {
   for (const img of document.querySelectorAll("img[data-fid]:not([src])")) {
+    if (img.closest(".nw-old:not([open])")) continue;  // згорнуті — коли розгорнуть
     try { img.src = (await call(`/api/files/${encodeURIComponent(img.dataset.fid)}/url`)).url; } catch (e) { img.closest(".nw-pic")?.remove(); }
   }
 }
@@ -1316,6 +1317,7 @@ const A = {
   stattab: (b) => showStats(null, b.dataset.t),
   newsform: () => { UI.newsForm = !UI.newsForm; UI.newsImg = null; render(); },
   newsmore: (b) => { UI.newsOpen = { ...(UI.newsOpen || {}), [b.dataset.id]: true }; render(); },
+  newsall: (b) => { const d = b.parentElement; d.open = UI.newsAll = !d.open; loadNewsImgs(); },  // стан пам'ятаємо для перемальовування
   newsimgclear: () => { UI.newsImg = null; const i = $("#nw-img"); if (i) i.value = ""; $("#nw-prev").hidden = true; $("#nw-img-x").hidden = true; $("#nw-img-name").textContent = "не обрано"; },
   newsdel: async (b) => {
     if (!await ask("Видалити новину? Її буде прибрано й з Discord.", "Видалити")) return;

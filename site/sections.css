@@ -260,6 +260,15 @@
 .nw-lead-body{padding:18px 20px;display:grid;gap:10px;align-content:start;border-left:3px solid var(--gold)}
 .nw-lead-body h4{font:22px/1.2 var(--display);letter-spacing:.03em;margin:0;color:var(--fg)}
 /* решта новин */
+.nw-old summary{display:flex;gap:10px;align-items:center;cursor:pointer;list-style:none;padding:11px 14px;background:var(--panel);border:1px solid var(--line);border-radius:4px;font:600 13.5px/1.3 var(--body);color:var(--gold2)}
+.nw-old summary:hover{border-color:var(--gold)}
+.nw-old summary::-webkit-details-marker{display:none}
+.nw-old summary::before{content:"▸";transition:rotate .2s}
+.nw-old[open] summary::before{rotate:90deg}
+.nw-old summary i{font-style:normal;color:var(--muted)}
+.nw-old summary::after{content:"Показати";margin-left:auto;font-weight:400;color:var(--muted)}
+.nw-old[open] summary::after{content:"Згорнути"}
+.nw-old .nw-grid{margin-top:12px}
 .nw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .nw-it{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden;transition:border-color .15s,transform .15s}
 .nw-it:hover{border-color:var(--gold);transform:translateY(-2px)}
