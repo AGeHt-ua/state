@@ -826,7 +826,7 @@ function rapForm() {
       <p class="note">На час відпустки здати посвідчення, табельну зброю та спецзасоби.</p>`;
   } else if (t === "dismiss") {
     body = `<label class="f"><span>Мотивування</span><textarea class="i" id="r-reason" placeholder="за власним бажанням у зв'язку з..."></textarea></label>
-      <p class="note warn">Після звільнення бот зніме ролі СБУ. Здайте жетон, посвідчення, зброю та спорядження (п. 5.3 Регламенту).</p>`;
+      <p class="note warn">Після погодження бот зніме всі ролі й виключить вас із Discord-сервера СБУ. Здайте жетон, посвідчення, зброю та спорядження (п. 5.3 Регламенту).</p>`;
   } else if (t === "assign") {
     body = `<div class="form-grid"><label class="f"><span>Підрозділ, до якого проситесь</span><select class="i" id="r-to">${META.opsDepts.map((k) => `<option value="${k}">${esc(META.depts[k].n)}</option>`).join("")}</select></label>
       <label class="f wide"><span>Чому саме цей підрозділ</span><input class="i" id="r-reason"></label></div>

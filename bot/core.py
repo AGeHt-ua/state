@@ -1439,8 +1439,9 @@ async def apply_rap(actor: dict, r: dict):
     elif r["type"] == "dismiss":
         await db.run("UPDATE users SET status='dismissed' WHERE sid=?", u["sid"])
         await db.run("DELETE FROM sessions WHERE sid=?", u["sid"])
-        await db.audit(actor["sid"], "Звільнення (ПСЖ)", u["sid"], "ролі СБУ знято")
         await offboard(u["sid"], f"звільнення за власним бажанням (РАП-{r['id']:04d})")
+        await db.audit(actor["sid"], "Звільнення (ПСЖ)", u["sid"], await expel(u, f"Сова: звільнення, рапорт №{r['id']}"))
+        roles_changed()
     elif r["type"] == "vac":
         until = vacation_until(data, now_ms())
         await db.run("UPDATE users SET status='vacation', vac_until=? WHERE sid=?", until, u["sid"])
@@ -1448,7 +1449,7 @@ async def apply_rap(actor: dict, r: dict):
     elif r["type"] == "refund":
         await db.audit(actor["sid"], "Відшкодування коштів", u["sid"], f"${data.get('amount', 0):,} · рапорт №{r['id']}".replace(",", " "))
     u = await user(r["by_sid"])
-    if r["type"] in ("promo", "transfer", "dismiss", "assign"):
+    if r["type"] in ("promo", "transfer", "assign"):
         await sync_roles(u, f"Сова: рапорт №{r['id']}")
     if r["type"] == "promo":
         await set_nick(u)
@@ -1932,7 +1933,7 @@ async def member_left(member: discord.Member):
     """Вийшов або кікнули з сервера — усі входи в кабінет завершуються одразу."""
     u = await db.one("SELECT * FROM users WHERE discord_id=?", str(member.id))
     _roles_cache.pop(str(member.id), None)
-    if not u:
+    if not u or u["status"] == "dismissed":  # звільненого вже оформлено; картка лишається в архіві як «звільнений»
         return
     await remove_account(u)
 
@@ -1951,6 +1952,32 @@ async def offboard(sid: int, reason: str):
         await cars.purge_owner(sid, reason)
     except Exception:
         log.exception("Не вдалося прибрати особисті документи №%s (%s)", sid, reason)
+
+
+async def expel(u: dict, reason: str) -> str:
+    """Знімає всі ролі й виключає з Discord-сервера. Повертає підсумок для кадрового аудиту; збій Discord не скасовує звільнення."""
+    if not u.get("discord_id"):
+        return "Discord не прив'язано — ролі й сервер перевірте вручну"
+    done = []
+    try:
+        m = await member_of(u["discord_id"], fresh=True)
+        if not m:
+            return "на сервері Discord уже немає"
+        try:  # окремо від виключення: якщо бракує права виключати, ролі все одно знято
+            # ролі інтеграцій (буст) і вищі за роль бота Discord зняти не дасть
+            await m.edit(roles=[r for r in m.roles if not r.is_default() and not r.is_assignable()], reason=reason)
+            done.append("ролі знято")
+        except discord.HTTPException as ex:
+            log.warning("Звільнення №%s: ролі не знято: %s", u["sid"], ex)
+            done.append("РОЛІ НЕ ЗНЯТО")
+        await m.kick(reason=reason)
+        done.append("виключено з Discord-сервера")
+    except Exception as ex:
+        log.warning("Звільнення №%s: не виключено з сервера: %s", u["sid"], ex)
+        done.append("НЕ ВИКЛЮЧЕНО з Discord — перевірте права бота й виключіть вручну")
+    finally:
+        _roles_cache.pop(str(u["discord_id"]), None)
+    return " · ".join(done)
 
 
 async def remove_account(u: dict):

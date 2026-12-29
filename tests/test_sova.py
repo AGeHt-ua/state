@@ -657,5 +657,35 @@ class OrderAudienceTests(SovaCase):
         self.assertEqual(self.sent, [])
 
 
+class DismissTests(SovaCase):
+    async def dismiss(self, kick_error=None):
+        await self.user(1, rank=15, dept="lead")
+        await self.user(7)
+        role = lambda default, ok: mock.Mock(is_default=lambda: default, is_assignable=lambda: ok)
+        everyone, sbu, other, boost = role(True, False), role(False, True), role(False, True), role(False, False)
+        m = mock.Mock(id=7, roles=[everyone, sbu, other, boost], edit=mock.AsyncMock())
+
+        async def kick(**_):
+            if kick_error:
+                raise kick_error
+            await core.member_left(m)   # Discord одразу надсилає боту подію про вихід
+        m.kick = mock.AsyncMock(side_effect=kick)
+        rid = await db.run("INSERT INTO raps(by_sid,dept,type,data,t) VALUES(7,'orv','dismiss','{}',?)", now_ms())
+        with mock.patch.object(core, "member_of", mock.AsyncMock(return_value=m)), \
+                mock.patch.object(core, "refresh_card", mock.AsyncMock()), mock.patch.object(core, "send_audit", mock.AsyncMock()):
+            await core.decide_rap(await core.user(1), rid, "ok")
+        self.assertEqual(m.edit.await_args.kwargs["roles"], [boost])
+        m.kick.assert_awaited_once()
+        self.assertEqual((await db.one("SELECT status FROM users WHERE sid=7"))["status"], "dismissed")
+        self.assertEqual((await db.one("SELECT status FROM raps WHERE id=?", rid))["status"], "ok")
+        return (await db.one("SELECT details FROM audit ORDER BY id DESC LIMIT 1"))["details"]
+
+    async def test_signed_report_strips_roles_and_kicks(self):
+        self.assertEqual(await self.dismiss(), "ролі знято · виключено з Discord-сервера")
+
+    async def test_kick_failure_keeps_dismissal_and_is_reported(self):
+        self.assertIn("НЕ ВИКЛЮЧЕНО", await self.dismiss(RuntimeError("Missing Permissions")))
+
+
 if __name__ == "__main__":
     unittest.main()
