@@ -13,8 +13,8 @@ const mgmt = (f) => [...new Set([f.m0, f.m1].filter((k) => OPS().includes(k)))];
 const extras = (o) => (o.extras || String(o.extra || "").split(",")).filter((k) => S.META().depts[k]);
 const dnames = (ks, key) => ks.map((k) => esc(S.META().depts[k][key])).join(", ");
 
-const OT = { appoint: "Призначення на посаду", promo: "Присвоєння чергового звання", transfer: "Переведення до іншого відділу" };
-const OT_TITLE = { appoint: "Про призначення на посаду", promo: "Про присвоєння чергового звання", transfer: "Про переведення" };
+const OT = { appoint: "Призначення на посаду", promo: "Присвоєння чергового звання", transfer: "Переведення до іншого відділу", dismiss: "Звільнення зі служби" };
+const OT_TITLE = { appoint: "Про призначення на посаду", promo: "Про присвоєння чергового звання", transfer: "Про переведення", dismiss: "Про звільнення зі служби" };
 const otype = (f) => OT[f.otype] ? f.otype : "appoint";
 const SC = () => (S.ME().appoint || {}).scope || { all: true, depts: [], maxRank: 15 };
 // кого людина може обрати: керівник відділу — свій відділ і молодших за званням
@@ -22,12 +22,12 @@ const allowed = (x) => SC().all || (SC().depts.includes(x.dept) && x.rank < SC()
 // звання за видом наказу: підвищення — наступне, переведення — те саме
 function rankFor(f, p) {
   if (otype(f) === "promo") return p ? p.rank + 1 : 0;
-  if (otype(f) === "transfer") return p ? p.rank : 0;
+  if (["transfer", "dismiss"].includes(otype(f))) return p ? p.rank : 0;
   return +f.rank || 0;
 }
 
 function deptFor(f, p) {
-  if (otype(f) === "promo") return p ? p.dept : "";
+  if (["promo", "dismiss"].includes(otype(f))) return p ? p.dept : "";
   if (otype(f) === "transfer") return OPS().includes(f.dept) && (!p || f.dept !== p.dept) ? f.dept : OPS().find((k) => !p || k !== p.dept);
   const r = +f.rank || (p && p.rank) || 0;
   if (r >= 13) return "lead";
@@ -35,18 +35,23 @@ function deptFor(f, p) {
   return f.dept || (p && OPS().includes(p.dept) ? p.dept : OPS()[0]);
 }
 
+// правова підстава й підсумок для бланка; п. 5.2 Статуту — лише про призначення
+const LAW = (ot) => `Керуючись Внутрішнім статутом Служби безпеки штату NG${ot === "dismiss" ? "" : " (р. V, п. 5.2)"},`;
+const FIRE = "<b>звільнити зі служби</b> в Службі безпеки штату NG";
+const SIGN_ASK = (ot) => ot === "dismiss" ? "Підписати наказ про звільнення? Бот одразу зніме з людини всі ролі й виключить її з Discord-сервера СБУ." : "Підписати наказ? Бот одразу змінить звання й ролі в Discord.";
+const SIGN_OK = (ot) => ot === "dismiss" ? "Наказ підписано: ролі знято, людину виключено з Discord-сервера" : "Наказ підписано. Ролі в Discord перевірено — збігаються з наказом";
 function blank(staff) {
   const f = st.f, me = S.ME().me, D = S.META().depts, R = S.META().ranks;
   const p = staff.find((x) => String(x.sid) === String(f.sid));
   const r = rankFor(f, p), d = deptFor(f, p), ot = otype(f);
-  const what = ot === "promo" ? `присвоїти чергове звання <b>${r && R[r - 1] ? esc(R[r - 1].n.toLowerCase()) : "________"}</b>`
+  const what = ot === "dismiss" ? FIRE : ot === "promo" ? `присвоїти чергове звання <b>${r && R[r - 1] ? esc(R[r - 1].n.toLowerCase()) : "________"}</b>`
     : ot === "transfer" ? `перевести до <b>${d && D[d] ? esc(D[d].n) : "________"}</b> зі збереженням звання`
     : `призначити на посаду <b>${r ? esc(R[r - 1].n.toLowerCase()) : "________"}</b>${r === 13 && mgmt(f).length ? ` (${dnames(mgmt(f), "n")})` : d && D[d] && d !== "lead" ? ` (${esc(D[d].n)}${r === 12 && f.extra && f.extra !== d ? `, ${esc(D[f.extra].n)}` : ""})` : ""}`;
   return `<div class="blank ns-blank" id="ap-blank">
     <div class="blank-to">СЛУЖБА БЕЗПЕКИ ШТАТУ NG</div>
     <div class="blank-title">Н А К А З</div>
     <div style="text-align:center;margin:-8px 0 18px">№ НП-нов. · ${new Date().toLocaleDateString("uk-UA")} · ${OT_TITLE[ot]}</div>
-    <p>${f.reason ? `${esc(f.reason)}. ` : ""}Керуючись Внутрішнім статутом Служби безпеки штату NG (р. V, п. 5.2),</p>
+    <p>${f.reason ? `${esc(f.reason)}. ` : ""}${LAW(ot)}</p>
     <p style="text-indent:0"><b>НАКАЗУЮ:</b> ${p ? `${esc(p.rankName.toLowerCase())} ${esc(p.name)}, жетон №${p.sid},` : "________________,"}
       ${what}.</p>
     <p style="text-indent:0">Відділу кадрів та підготовки персоналу внести зміни до особової справи.</p>
@@ -64,9 +69,9 @@ function apDoc(o) {
     <div class="blank-to">СЛУЖБА БЕЗПЕКИ ШТАТУ NG</div>
     <div class="blank-title">Н А К А З</div>
     <div style="text-align:center;margin:-8px 0 18px">№ ${no(o.id)} · ${fmtDT(o.signed || o.t)} · ${OT_TITLE[o.otype] || OT_TITLE.appoint}</div>
-    <p>${o.reason ? `${esc(o.reason)}. ` : ""}Керуючись Внутрішнім статутом Служби безпеки штату NG (р. V, п. 5.2),</p>
+    <p>${o.reason ? `${esc(o.reason)}. ` : ""}${LAW(o.otype)}</p>
     <p style="text-indent:0"><b>НАКАЗУЮ:</b> ${esc((o.fromRank || "").toLowerCase())} ${esc(o.name)}, жетон №${o.sid},
-      ${o.otype === "promo" ? `присвоїти чергове звання <b>${esc((o.toRank || "").toLowerCase())}</b>`
+      ${o.otype === "dismiss" ? FIRE : o.otype === "promo" ? `присвоїти чергове звання <b>${esc((o.toRank || "").toLowerCase())}</b>`
         : o.otype === "transfer" ? `перевести до <b>${esc((D[o.to_dept] || {}).n || "")}</b> зі збереженням звання`
         : `призначити на посаду <b>${esc((o.toRank || "").toLowerCase())}</b>${o.to_dept === "lead" ? (extras(o).length ? ` (${dnames(extras(o), "n")})` : "") : D[o.to_dept] ? ` (${[o.to_dept, ...extras(o)].map((k) => esc(D[k].n)).join(", ")})` : ""}`}.</p>
     ${(o.visas || []).length ? `<div class="small" style="margin-top:8px">Погоджено: ${o.visas.map((v) => esc(v.name)).join(", ")}</div>` : ""}
@@ -148,7 +153,7 @@ function npDesk(o) {
   const me = S.ME().me, sign = S.ME().appoint.sign;
   const main = o.canSign ? `<button class="btn gold" data-a="apsign" data-id="${o.id}">Підписати</button>` : o.canAct ? `<button class="btn gold" data-a="apok" data-id="${o.id}">Погодити</button>` : "";
   return { title: o.name, sub: o.otypeName || OT_TITLE.appoint, paper: apDoc(o),
-    info: move(rk(o.from_rank, o.fromRank, o.from_dept), rk(o.to_rank, o.toRank, o.to_dept, moreDepts(o))) + track(o)
+    info: (o.otype === "dismiss" ? rk(o.from_rank, o.fromRank, o.from_dept) : move(rk(o.from_rank, o.fromRank, o.from_dept), rk(o.to_rank, o.toRank, o.to_dept, moreDepts(o)))) + track(o)
       + (o.status === "rejected" && o.note ? `<p class="note bad"><b>Відхилено:</b> ${esc(o.note)}</p>` : ""),
     acts: `${main}
       ${o.canAct ? `<button class="btn bad" data-a="apreject" data-id="${o.id}">Відхилити</button>` : ""}
@@ -179,7 +184,7 @@ function row(x, on) {
   return `<article class="od-it s-${x.status}${o.canAct ? " act" : ""}"><button data-a="odopen" data-k="${x.k}" data-id="${x.id}"${on ? ' aria-current="true"' : ""}>
     <span class="od-no">${x.no}</span><span class="od-st">${o.canAct ? "Чекає на вас" : STAMP[x.status]}</span>
     <b>${esc(np ? o.name : o.title)}</b>
-    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}` : `${o.to === "depts" ? "Лише для: " : ""}${esc(o.toName || "Увесь особовий склад СБУ")}`}</span>
+    <span class="od-sub">${np ? `${esc(o.fromRank)}, ${esc((D[o.from_dept] || {}).s || "")} → ${o.otype === "dismiss" ? "звільнення зі служби" : `${esc(o.toRank)}, ${esc((D[o.to_dept] || {}).s || "")}${moreDepts(o)}`}` : `${o.to === "depts" ? "Лише для: " : ""}${esc(o.toName || "Увесь особовий склад СБУ")}`}</span>
     <time>${fmtDT(o.t)}</time></button><span hidden>${esc(find.filter(Boolean).join(" "))}</span></article>`;
 }
 
@@ -196,7 +201,7 @@ async function journal() {
 }
 
 /* ---------- новий наказ щодо особового складу ---------- */
-const OT_HINT = { appoint: "Нове звання й підрозділ", promo: "Наступне звання, той самий підрозділ", transfer: "Інший відділ, те саме звання" };
+const OT_HINT = { appoint: "Нове звання й підрозділ", promo: "Наступне звання, той самий підрозділ", transfer: "Інший відділ, те саме звання", dismiss: "Зняти всі ролі й виключити з Discord" };
 async function npForm() {
   const [staff] = await Promise.all([S.cached("/api/structure"), S.loadTags()]);
   S.cache.apStaff = staff;
@@ -212,7 +217,9 @@ async function npForm() {
       <div class="form-grid">
         <label class="f wide"><span>Співробітник</span><select class="i" data-ap="sid"><option value="">— оберіть —</option>${staff.filter((x) => x.sid !== me.sid && x.dept !== "prosecutor" && x.rank < 15 && allowed(x))
           .map((x) => `<option value="${x.sid}" ${String(x.sid) === String(f.sid) ? "selected" : ""}>${esc(x.name)} · ${esc(x.rankName)} · ${esc((D[x.dept] || {}).s || "")} · ${x.sid}</option>`).join("")}</select></label>
-        ${ot === "promo" ? `<label class="f"><span>Нове звання</span><input class="i" value="${p && R[r - 1] ? `${r}. ${esc(R[r - 1].n)}` : "—"}" disabled></label>
+        ${ot === "dismiss" ? `<label class="f"><span>Звання</span><input class="i" value="${p ? esc(p.rankName) : "—"}" disabled></label>
+          <label class="f"><span>Підрозділ</span><input class="i" value="${p ? esc((D[p.dept] || {}).n || "") : "—"}" disabled></label>`
+        : ot === "promo" ? `<label class="f"><span>Нове звання</span><input class="i" value="${p && R[r - 1] ? `${r}. ${esc(R[r - 1].n)}` : "—"}" disabled></label>
           <label class="f"><span>Підрозділ</span><input class="i" value="${p ? esc((D[p.dept] || {}).n || "") : "—"}" disabled></label>`
         : ot === "transfer" ? `<label class="f"><span>Звання</span><input class="i" value="${p ? esc(p.rankName) : "—"}" disabled></label>
           <label class="f"><span>Куди переводиться</span><select class="i" data-ap="dept">${OPS().filter((k) => !p || k !== p.dept).map((k) => `<option value="${k}" ${d === k ? "selected" : ""}>${esc(D[k].n)}</option>`).join("")}</select></label>`
@@ -223,15 +230,16 @@ async function npForm() {
           <div class="ap-pairs">${PAIRS.map((pr) => `<button type="button" class="btn sm ${mgmt(f).join() === pr.join() ? "gold" : ""}" data-a="appair" data-v="${pr.join()}">${dnames(pr, "s").replace(", ", " + ")}</button>`).join("")}</div>
           <div class="ap-pairs">${["m0", "m1"].map((m, i) => `<select class="i" data-ap="${m}" aria-label="${i ? "Другий" : "Перший"} відділ управління"><option value="">— ${i ? "другий" : "перший"} відділ —</option>${OPS().map((k) => `<option value="${k}" ${f[m] === k ? "selected" : ""}>${esc(D[k].n)}</option>`).join("")}</select>`).join("")}</div></div>` : ""}
         ${ot === "appoint" && r === 12 ? `<label class="f wide"><span>Другий відділ (якщо начальник веде два, напр. ОРВ + ДЕБ)</span><select class="i" data-ap="extra"><option value="">— немає —</option>${OPS().filter((k) => k !== d).map((k) => `<option value="${k}" ${f.extra === k ? "selected" : ""}>${esc(D[k].n)}</option>`).join("")}</select></label>` : ""}
-        <label class="f wide"><span>Підстава (необов'язково)</span><input class="i" data-ap="reason" maxlength="800" value="${esc(f.reason || "")}" placeholder="напр. за зразкове виконання службових обов'язків"></label>
+        <label class="f wide"><span>${ot === "dismiss" ? "Підстава для звільнення" : "Підстава (необов'язково)"}</span><input class="i" data-ap="reason" maxlength="800" value="${esc(f.reason || "")}" ${ot === "dismiss" ? 'required placeholder="напр. за систематичне невиконання службових обов\'язків"' : `placeholder="напр. за зразкове виконання службових обов'язків"`}></label>
         ${S.tagSelect('data-ap="tag"', f.tag || "")}
       </div>
       ${p && ot === "promo" && p.rank >= 12 ? '<p class="note warn">Керівні звання (від начальника управління) — через «Призначення на посаду».</p>' : ""}
+      ${ot === "dismiss" ? '<p class="note warn">Після підпису бот одразу зніме з людини всі ролі й виключить її з Discord-сервера СБУ. Скасування наказу на сервер не повертає.</p>' : ""}
       ${p && r && r < p.rank ? '<p class="note warn">Нове звання нижче за поточне. Для пониження як стягнення краще використати «Дисципліну».</p>' : ""}
       <div class="acts">${S.ME().appoint.sign ? '<button class="btn" type="submit" data-sign="0">Зберегти як проєкт</button><button class="btn gold" type="submit" data-sign="1">Підписати наказ</button>'
         : '<button class="btn gold" type="submit" data-sign="0">Подати проєкт на підпис</button>'}</div>
-      <details class="od-how"><summary>Як проєкт стає наказом</summary><p>При переведенні — віза начальника відділу, куди переводять; для ОРВ і ДЕБ (або відділів з вкладки «Управління») — начальник управління; далі підпис Заступника Голови або Голови СБУ. Після підпису бот змінить звання, відділ, ролі в Discord і нікнейм.</p></details></form>
-    <section class="od-desk" aria-label="Попередній перегляд наказу">${p && r ? move(rk(p.rank, p.rankName, p.dept), rk(r, (R[r - 1] || {}).n, d, more)) : ""}<div class="od-paper">${blank(staff)}</div></section></div>`;
+      <details class="od-how"><summary>Як проєкт стає наказом</summary><p>При переведенні — віза начальника відділу, куди переводять; для ОРВ і ДЕБ (або відділів з вкладки «Управління») — начальник управління; далі підпис Заступника Голови або Голови СБУ. Після підпису бот змінить звання, відділ, ролі в Discord і нікнейм, а за наказом про звільнення — зніме всі ролі й виключить із сервера.</p></details></form>
+    <section class="od-desk" aria-label="Попередній перегляд наказу">${p && ot === "dismiss" ? rk(p.rank, p.rankName, p.dept) : p && r ? move(rk(p.rank, p.rankName, p.dept), rk(r, (R[r - 1] || {}).n, d, more)) : ""}<div class="od-paper">${blank(staff)}</div></section></div>`;
 }
 
 /* ---------- новий наказ Голови ---------- */
@@ -314,12 +322,13 @@ S.forms.apsave = async (form, ev) => {
   const ot = otype(st.f);
   if (!st.f.sid || (ot === "appoint" && !st.f.rank)) return toast(ot === "appoint" ? "Оберіть співробітника й нове звання." : "Оберіть співробітника.", 1);
   if (ot === "appoint" && +st.f.rank === 13 && !mgmt(st.f).length) return toast("Оберіть відділи, якими керуватиме начальник управління.", 1);
-  if (!confirm(signNow ? "Підписати наказ? Бот одразу змінить звання й ролі в Discord." : "Подати проєкт наказу на погодження?")) return;
+  if (ot === "dismiss" && !(st.f.reason || "").trim()) return toast("Вкажіть підставу для звільнення.", 1);
+  if (!confirm(signNow ? SIGN_ASK(ot) : "Подати проєкт наказу на погодження?")) return;
   btn.disabled = true;
   try {
     const p = (S.cache.apStaff || []).find((x) => String(x.sid) === String(st.f.sid));
     const r = await call("/api/orders", { json: { otype: ot, sid: st.f.sid, rank: rankFor(st.f, p), dept: deptFor(st.f, p), extra: ot === "appoint" && +st.f.rank === 13 ? mgmt(st.f).join(",") : ot === "appoint" ? st.f.extra || null : null, reason: st.f.reason || "", sign: signNow, tag: st.f.tag || "" } });
-    if (r.rolesWarning) alert(r.rolesWarning); else toast(signNow ? "Наказ підписано. Ролі в Discord перевірено — збігаються з наказом" : "Проєкт наказу подано на погодження");
+    if (r.rolesWarning) alert(r.rolesWarning); else toast(signNow ? SIGN_OK(ot) : "Проєкт наказу подано на погодження");
     await apImage(r.id);
     st.f = {};
     await S.refreshMe();
@@ -332,19 +341,20 @@ const act = async (b, url, body, ok, img) => {
   catch (e) { toast(e.message, 1); b.disabled = false; }
 };
 S.actions.appair = (b) => { read(); [st.f.m0, st.f.m1] = b.dataset.v.split(","); S.render(); };
-S.actions.apsign = (b) => { if (confirm("Підписати наказ? Бот одразу змінить звання й ролі в Discord.")) act(b, `/api/orders/${b.dataset.id}/sign`, null, "Наказ підписано. Ролі в Discord перевірено — збігаються з наказом", +b.dataset.id); };
+S.actions.apsign = (b) => { const ot = ((S.cache.apList || {})[b.dataset.id] || {}).otype; if (confirm(SIGN_ASK(ot))) act(b, `/api/orders/${b.dataset.id}/sign`, null, SIGN_OK(ot), +b.dataset.id); };
 S.actions.apreject = (b) => { const note = prompt("Причина відхилення (побачить той, хто готував проєкт):", ""); if (note !== null) act(b, `/api/orders/${b.dataset.id}/reject`, { note }, "Проєкт відхилено", +b.dataset.id); };
 S.actions.apok = (b) => { if (confirm("Погодити проєкт наказу? Він піде на наступний етап.")) act(b, `/api/orders/${b.dataset.id}/approve`, null, "Погоджено — проєкт пішов далі", +b.dataset.id); };
 S.actions.apresub = (b) => { if (confirm("Подати проєкт знову? Маршрут погодження почнеться спочатку.")) act(b, `/api/orders/${b.dataset.id}/resubmit`, null, "Проєкт подано знову", +b.dataset.id); };
 S.actions.appdf = (b) => { const o = (S.cache.apList || {})[b.dataset.id]; if (o) S.pdfA4(b, apA4(o), `${no(o.id)}_${o.name}`); };
 S.actions.apdel = (b) => { if (confirm("Видалити проєкт наказу?")) act(b, `/api/orders/${b.dataset.id}/delete`, null, "Проєкт видалено"); };
 S.actions.apcancel = async (b) => {
-  if (!confirm("Скасувати наказ? Якщо звання з того часу не змінювалось, бот поверне попереднє звання й підрозділ.")) return;
+  const fired = ((S.cache.apList || {})[b.dataset.id] || {}).otype === "dismiss";
+  if (!confirm(fired ? "Скасувати наказ про звільнення? На сервер бот людину не поверне: їй потрібне запрошення, а допуск вона оформить знову." : "Скасувати наказ? Якщо звання з того часу не змінювалось, бот поверне попереднє звання й підрозділ.")) return;
   b.disabled = true;
   try {
     const r = await call(`/api/orders/${b.dataset.id}/cancel`, { json: {} });
     if (r.rolesWarning) alert(r.rolesWarning);
-    else toast(r.reverted ? "Наказ скасовано, попереднє звання й ролі повернуто" : "Наказ скасовано (звання вже змінювалось — повертайте окремо)");
+    else toast(r.fired ? "Наказ про звільнення скасовано" : r.reverted ? "Наказ скасовано, попереднє звання й ролі повернуто" : "Наказ скасовано (звання вже змінювалось — повертайте окремо)");
     st.sel = null; S.render();
   } catch (e) { toast(e.message, 1); b.disabled = false; }
 };

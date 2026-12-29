@@ -259,7 +259,7 @@ async def system() -> dict:
     if g and g.me and not g.me.guild_permissions.manage_roles:
         warn.append("Бот не має права «Керувати ролями» — накази не змінюють ролі.")
     if g and g.me and not g.me.guild_permissions.kick_members:
-        warn.append("Бот не має права «Виганяти учасників» — після рапорту на звільнення людина лишиться на сервері.")
+        warn.append("Бот не має права «Виганяти учасників» — після звільнення (рапорт, наказ) людина лишиться на сервері.")
     if not config.AI_KEY:
         warn.append("Немає ANTHROPIC_API_KEY у .env — ШІ-підсумки змін законодавства вимкнено (необов'язково).")
     return {

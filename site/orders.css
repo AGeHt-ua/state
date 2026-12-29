@@ -77,6 +77,7 @@
 
 /* ---------- новий наказ ---------- */
 .od-kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.od-kinds:has(button:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 .od-kinds button{display:grid;gap:5px;align-content:start;padding:12px;border:1px solid var(--line2);border-top-width:3px;background:var(--bg2);text-align:left;cursor:pointer}
 .od-kinds b{font:14px/1.25 var(--display)}.od-kinds span{font-size:12px;color:var(--muted)}
 .od-kinds button:hover{border-color:var(--gold)}
@@ -98,7 +99,7 @@
   .od-back{display:inline-flex}
 }
 @media (max-width:1100px){.od-fl{grid-template-columns:repeat(3,minmax(0,1fr))}.od-fl button:nth-child(3){border-right:0}.od-fl button:nth-child(-n+3){box-shadow:0 1px 0 var(--line)}}
-@media (max-width:1240px){.od-kinds{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1240px){.od-kinds,.od-kinds:has(button:nth-child(4)){grid-template-columns:minmax(0,1fr)}}
 @media (max-width:860px){.od-reg,.od-desk{scroll-margin-top:64px}}
 @media (max-width:640px){
   .od-head{grid-template-columns:48px minmax(0,1fr);padding:14px}.od-head.tabbed{padding-bottom:0}.od-head img{width:48px;height:48px}.od-head h2{font-size:18px}.od-dsk{display:none}

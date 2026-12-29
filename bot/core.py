@@ -54,7 +54,7 @@ ACTS = {  # id: (назва, бали, відділи або "all"/"instr", по
     "warrant_p": ("Участь у затриманні за ОРД-АРЕШТ (напарник)", 4, "all", False),
 }
 # Затримання оформлюють лише протоколом (protocols.py): звіт автора з'являється, коли протокол
-# затверджено, а напарникам тоді ж зараховується «участь» — на 1 бал менше, ніж автору (coef).
+# затверджено. Повні бали — ініціатору затримання (хто посадив у ІТТ; не вказано — автор), решті «участь» — на 1 бал менше (coef).
 PZ_ACTS = {"arrest": "arrest_p", "warrant": "warrant_p"}
 # «Інше»: виконавець сам описує дію, а бали (1–6) ставить той, хто перевіряє звіт.
 # Оцінка зберігається в qty при коефіцієнті 1 — тож тижневі бали, премії й підвищення рахуються як завжди.
@@ -1245,7 +1245,10 @@ async def decide_act(actor: dict, act_id: int, decision: str, score=None, note: 
     if decision == "ok":
         import tasks  # завдання тижня за звітами: могло виконатися
         import promo
-        for x in [a, *await credit_team(a)]:
+        team = await credit_team(a)
+        for x in team:
+            await wtasks.on_act(x)
+        for x in [a, *team]:
             await tasks.on_act(x)
             try:
                 await promo.notify_if_ready(x["by_sid"])
@@ -1255,8 +1258,9 @@ async def decide_act(actor: dict, act_id: int, decision: str, score=None, note: 
 
 
 async def credit_team(a: dict) -> list[dict]:
-    """Підтверджено звіт за протоколом затримання → напарникам із протоколу зараховується участь (на 1 бал менше)."""
-    pz = await db.one("SELECT * FROM protocols WHERE act_id=? AND status='signed'", a["id"]) if a["type"] in PZ_ACTS else None
+    """Підтверджено звіт за протоколом затримання → напарникам із протоколу зараховується участь (на 1 бал менше), ініціатору затримання — повні бали."""
+    full = next((k for k, part in PZ_ACTS.items() if a["type"] in (k, part)), None)
+    pz = await db.one("SELECT * FROM protocols WHERE act_id=? AND status='signed'", a["id"]) if full else None
     if not pz:
         return []
     x, out = json.loads(pz["data"] or "{}"), []
@@ -1265,8 +1269,9 @@ async def credit_team(a: dict) -> list[dict]:
         if (not p or sid == a["by_sid"] or p["status"] in ("dismissed", "removed") or p["dept"] in ("prosecutor", "curator")
                 or await db.one("SELECT id FROM acts WHERE parent=? AND by_sid=? AND status!='deleted'", a["id"], sid)):
             continue
+        lead = sid == x.get("initiator")
         rid = await db.run("INSERT INTO acts(by_sid,dept,type,qty,t,arts,subj,evidence,note,status,reviewer,reviewed,parent) VALUES(?,?,?,1,?,?,?,?,?,'ok',?,?,?)",
-                           sid, p["dept"], PZ_ACTS[a["type"]], a["t"], a["arts"], a["subj"], a["evidence"], f"Напарник за протоколом ПЗ-{pz['id']:04d}",
+                           sid, p["dept"], full if lead else PZ_ACTS[full], a["t"], a["arts"], a["subj"], a["evidence"], f"{'Ініціатор затримання' if lead else 'Напарник'} за протоколом ПЗ-{pz['id']:04d}",
                            a["reviewer"], a["reviewed"], a["id"])
         out.append(await db.one("SELECT * FROM acts WHERE id=?", rid))
     return out
@@ -1437,11 +1442,7 @@ async def apply_rap(actor: dict, r: dict):
         await db.run("UPDATE users SET dept=? WHERE sid=?", data["to"], u["sid"])
         await db.audit(actor["sid"], "Переведення", u["sid"], f"{DEPTS[u['dept']]['s']} → {DEPTS[data['to']]['s']}")
     elif r["type"] == "dismiss":
-        await db.run("UPDATE users SET status='dismissed' WHERE sid=?", u["sid"])
-        await db.run("DELETE FROM sessions WHERE sid=?", u["sid"])
-        await offboard(u["sid"], f"звільнення за власним бажанням (РАП-{r['id']:04d})")
-        await db.audit(actor["sid"], "Звільнення (ПСЖ)", u["sid"], await expel(u, f"Сова: звільнення, рапорт №{r['id']}"))
-        roles_changed()
+        await dismiss(actor, u, "Звільнення (ПСЖ)", f"звільнення за власним бажанням (РАП-{r['id']:04d})")
     elif r["type"] == "vac":
         until = vacation_until(data, now_ms())
         await db.run("UPDATE users SET status='vacation', vac_until=? WHERE sid=?", until, u["sid"])
@@ -1456,7 +1457,7 @@ async def apply_rap(actor: dict, r: dict):
     await post_audit(actor, r["type"], u)
 
 
-AUDIT_COLORS = {"Підвищення": 0x5FB37A, "Переведення": 0x6F9FD6, "Звільнення (ПСЖ)": 0xD4605A, "Відпустка": 0x6F9FD6,
+AUDIT_COLORS = {"Підвищення": 0x5FB37A, "Переведення": 0x6F9FD6, "Звільнення (ПСЖ)": 0xD4605A, "Звільнення (наказ)": 0xD4605A, "Відпустка": 0x6F9FD6,
                 "Вийшов із сервера": 0xD4605A, "Оформлено допуск до ЄІС": 0xC9A05A, "Зміна персональних даних": 0xD9A23D}
 
 
@@ -1954,15 +1955,26 @@ async def offboard(sid: int, reason: str):
         log.exception("Не вдалося прибрати особисті документи №%s (%s)", sid, reason)
 
 
-async def expel(u: dict, reason: str) -> str:
-    """Знімає всі ролі й виключає з Discord-сервера. Повертає підсумок для кадрового аудиту; збій Discord не скасовує звільнення."""
+async def dismiss(actor: dict, u: dict, action: str, basis: str, ref: str = "") -> str | None:
+    """Звільнення: архів, вихід із кабінету, усі ролі, виключення з Discord, кадровий аудит. Повертає, чого Discord не дав зробити."""
+    await db.run("UPDATE users SET status='dismissed' WHERE sid=?", u["sid"])
+    await db.run("DELETE FROM sessions WHERE sid=?", u["sid"])
+    await offboard(u["sid"], basis)
+    text, ok = await expel(u, f"Сова: {basis}")
+    await db.audit(actor["sid"], action, u["sid"], ref + text)
+    roles_changed()
+    return None if ok else text
+
+
+async def expel(u: dict, reason: str) -> tuple[str, bool]:
+    """Знімає всі ролі й виключає з Discord-сервера. Повертає підсумок для кадрового аудиту й чи все вдалося; збій Discord не скасовує звільнення."""
     if not u.get("discord_id"):
-        return "Discord не прив'язано — ролі й сервер перевірте вручну"
-    done = []
+        return "Discord не прив'язано — ролі й сервер перевірте вручну", False
+    done, ok = [], True
     try:
         m = await member_of(u["discord_id"], fresh=True)
         if not m:
-            return "на сервері Discord уже немає"
+            return "на сервері Discord уже немає", True
         try:  # окремо від виключення: якщо бракує права виключати, ролі все одно знято
             # ролі інтеграцій (буст) і вищі за роль бота Discord зняти не дасть
             await m.edit(roles=[r for r in m.roles if not r.is_default() and not r.is_assignable()], reason=reason)
@@ -1970,14 +1982,16 @@ async def expel(u: dict, reason: str) -> str:
         except discord.HTTPException as ex:
             log.warning("Звільнення №%s: ролі не знято: %s", u["sid"], ex)
             done.append("РОЛІ НЕ ЗНЯТО")
+            ok = False
         await m.kick(reason=reason)
         done.append("виключено з Discord-сервера")
     except Exception as ex:
         log.warning("Звільнення №%s: не виключено з сервера: %s", u["sid"], ex)
         done.append("НЕ ВИКЛЮЧЕНО з Discord — перевірте права бота й виключіть вручну")
+        ok = False
     finally:
         _roles_cache.pop(str(u["discord_id"]), None)
-    return " · ".join(done)
+    return " · ".join(done), ok
 
 
 async def remove_account(u: dict):

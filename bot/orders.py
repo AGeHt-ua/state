@@ -1,11 +1,12 @@
-"""Накази про призначення на посаду, присвоєння звання й переведення (Статут СБУ, р. V; п. 5.2).
+"""Накази про призначення на посаду, присвоєння звання, переведення й звільнення (Статут СБУ, р. V; п. 5.2).
 
 Хто готує: заступник начальника й начальник відділу — щодо співробітників свого відділу (нове звання нижче власного),
 начальник управління — своїх відділів, ВКПП і керівництво СБУ — будь-кого.
 Маршрут проєкту: [віза начальника відділу, куди переводять] → [начальник управління за напрямком] → підпис
 Заступника Голови або Голови СБУ (одного підпису досить). Наказ, який складає Голова чи Заступник, може бути підписаний одразу.
 Після підпису бот змінює звання, підрозділ, ролі, нікнейм і кадровий аудит. Відхилений проєкт ініціатор може виправити
-й подати знову. Скасування наказу повертає попереднє звання й підрозділ, якщо після наказу їх ніхто не змінював."""
+й подати знову. Наказ про звільнення після підпису знімає всі ролі й виключає з Discord-сервера.
+Скасування наказу повертає попереднє звання й підрозділ, якщо після наказу їх ніхто не змінював."""
 import json
 import logging
 
@@ -24,7 +25,7 @@ from roles import DEPTS, OPS_DEPTS, RANK_ROLES, rank_name
 log = logging.getLogger("sova.orders")
 
 
-OTYPES = {"appoint": "Про призначення на посаду", "promo": "Про присвоєння чергового звання", "transfer": "Про переведення"}
+OTYPES = {"appoint": "Про призначення на посаду", "promo": "Про присвоєння чергового звання", "transfer": "Про переведення", "dismiss": "Про звільнення зі служби"}
 STAGE_NAME = {"to": "віза начальника відділу, куди переводять", "mgmt": "погодження начальника управління",
               "sign": "підпис Голови або Заступника Голови"}
 
@@ -130,28 +131,8 @@ def to_label(o: dict) -> str:
     return f"{rank_name(o['to_rank'])} · {DEPTS[o['to_dept']]['s']}" + "".join(f" + {x}" for x in xs)
 
 
-async def appoint(u: dict, b: dict) -> dict:
-    """Проєкт наказу (призначення, присвоєння звання, переведення). Якщо готує Голова чи Заступник і просить
-    підписати одразу — наказ одразу набирає чинності; інакше йде маршрутом погодження."""
-    sc = scope(u)
-    if not sc:
-        raise Fail("Накази готують заступники начальників і начальники відділів, начальники управлінь, ВКПП та керівництво СБУ.", 403)
-    otype = b.get("otype") if b.get("otype") in OTYPES else "appoint"
-    try:
-        p = await core.user(int(b.get("sid") or 0))
-    except (TypeError, ValueError):
-        p = None
-    if not p or p["status"] == "dismissed" or p["dept"] in ("prosecutor", "curator"):
-        raise Fail("Співробітника не знайдено.")
-    if p["sid"] == u["sid"]:
-        raise Fail("Призначити самого себе не можна.")
-    if p["rank"] == 15:
-        raise Fail("Звання Голови СБУ наказом про призначення не змінюється.", 403)
-    if not sc["all"]:
-        if p["dept"] not in sc["depts"]:
-            raise Fail("Накази ви готуєте лише щодо співробітників своїх відділів.", 403)
-        if p["rank"] >= sc["maxRank"]:
-            raise Fail("Наказ щодо рівного чи старшого за званням готує вище керівництво.", 403)
+def _target(u: dict, sc: dict, p: dict, otype: str, b: dict) -> tuple[int, str, str | None]:
+    """Нове звання, підрозділ і додаткові відділи за наказом — з перевіркою меж повноважень."""
     if otype == "promo":
         to_rank, to_dept = p["rank"] + 1, p["dept"]
         if to_rank >= 13:
@@ -189,6 +170,40 @@ async def appoint(u: dict, b: dict) -> dict:
         raise Fail("Звання й підрозділ не змінюються.")
     if not sc["all"] and otype == "appoint" and to_dept not in (*sc["depts"], "academy"):
         raise Fail("Призначити в інший відділ — це «Переведення» (з візою начальника того відділу).", 403)
+    return to_rank, to_dept, extra
+
+
+async def appoint(u: dict, b: dict) -> dict:
+    """Проєкт наказу (призначення, присвоєння звання, переведення). Якщо готує Голова чи Заступник і просить
+    підписати одразу — наказ одразу набирає чинності; інакше йде маршрутом погодження."""
+    sc = scope(u)
+    if not sc:
+        raise Fail("Накази готують заступники начальників і начальники відділів, начальники управлінь, ВКПП та керівництво СБУ.", 403)
+    otype = b.get("otype") if b.get("otype") in OTYPES else "appoint"
+    reason = str(b.get("reason") or "").strip()[:800]
+    try:
+        p = await core.user(int(b.get("sid") or 0))
+    except (TypeError, ValueError):
+        p = None
+    if not p or p["status"] == "dismissed" or p["dept"] in ("prosecutor", "curator"):
+        raise Fail("Співробітника не знайдено.")
+    if p["sid"] == u["sid"]:
+        raise Fail("Наказ щодо самого себе підготувати не можна.")
+    if p["rank"] == 15:
+        raise Fail("Наказ щодо Голови СБУ тут не видається.", 403)
+    if not sc["all"]:
+        if p["dept"] not in sc["depts"]:
+            raise Fail("Накази ви готуєте лише щодо співробітників своїх відділів.", 403)
+        if p["rank"] >= sc["maxRank"]:
+            raise Fail("Наказ щодо рівного чи старшого за званням готує вище керівництво.", 403)
+    if otype == "dismiss":
+        import flags
+        await flags.dismiss_block(p["sid"])
+        if not reason:
+            raise Fail("Вкажіть підставу для звільнення.")
+        to_rank, to_dept, extra = p["rank"], p["dept"], None  # звання й підрозділ лишаються в архівній картці
+    else:
+        to_rank, to_dept, extra = _target(u, sc, p, otype, b)
     route = []
     if to_dept in OPS_DEPTS and to_dept != p["dept"] and not (can_sign(u) or is_head_of(u, to_dept) or is_mgmt_for(u, to_dept)):
         route.append("to")
@@ -197,7 +212,6 @@ async def appoint(u: dict, b: dict) -> dict:
     route.append("sign")
     if await db.one("SELECT id FROM orders WHERE sid=? AND status='draft'", p["sid"]):
         raise Fail("На цього співробітника вже є проєкт наказу на підписі.")
-    reason = str(b.get("reason") or "").strip()[:800]
     oid = await db.run("INSERT INTO orders(sid,kind,from_rank,to_rank,from_dept,to_dept,extra,reason,by_sid,t,status,otype,stage,route,visas) "
                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", p["sid"], "appoint", p["rank"], to_rank, p["dept"], to_dept, extra, reason,
                        u["sid"], now_ms(), "draft", otype, route[0], ",".join(route), "[]")
@@ -271,6 +285,8 @@ async def sign(u: dict, oid: int, tag: str | None = None) -> dict:
     if u["rank"] != 15 and (p["rank"] >= u["rank"] or o["to_rank"] >= u["rank"]):
         # Заступник Голови не змінює звання рівних і старших і не призначає на звання, рівне своєму
         raise Fail("Цей наказ (щодо рівного чи старшого за званням або на звання не нижче вашого) підписує Голова СБУ.", 403)
+    if o["otype"] == "dismiss":
+        return await _sign_dismiss(u, o, p, tag)
     t = now_ms()
     # «Було» фіксуємо на момент підпису — з проєкту звання могло змінитися
     await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, signed_by=?, signed=? WHERE id=?", p["rank"], p["dept"], u["sid"], t, oid)
@@ -299,6 +315,27 @@ async def sign(u: dict, oid: int, tag: str | None = None) -> dict:
     if warn:
         await db.audit(u["sid"], "⚠ Ролі не збігаються з наказом", p["sid"], f"НП-{oid:04d}: {warn}"[:500])
     return {**o, "rolesWarning": warn}
+
+
+async def _sign_dismiss(u: dict, o: dict, p: dict, tag: str | None) -> dict:
+    """Наказ про звільнення набирає чинності: картка — в архів, усі ролі знято, людину виключено з Discord-сервера."""
+    import flags
+    if p["status"] == "removed":
+        raise Fail("Співробітника вже немає у складі.")
+    await flags.dismiss_block(p["sid"])  # розслідування могли оголосити вже після підготовки проєкту
+    oid, no = o["id"], f"НП-{o['id']:04d}"
+    await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, to_rank=?, to_dept=?, signed_by=?, signed=? WHERE id=?",
+                 p["rank"], p["dept"], p["rank"], p["dept"], u["sid"], now_ms(), oid)
+    warn = await core.dismiss(u, p, "Звільнення (наказ)", f"звільнення наказом {no}", f"{no} · ")
+    o = await get(oid)
+    try:  # звільнення вже чинне: збій Discord його не скасовує
+        await core.send_audit(await core.user(p["sid"]), u)  # надсилає останній запис аудиту — саме про звільнення
+        await review.credit(u, "np", no, "Проєкт наказу: підписано", o["by_sid"])
+        await journal(o, u, "Наказ підписано й оголошено", tag=tag)
+        notify.later(notify.outcome("np", oid, o["by_sid"], "Підписано — наказ чинний", u))
+    except Exception as ex:
+        log.warning("%s: картку в Discord не оновлено: %s", no, ex)
+    return {**o, "rolesWarning": f"Співробітника звільнено, але: {warn}" if warn else None}
 
 
 @core.serialized("np")
@@ -358,7 +395,8 @@ async def cancel(u: dict, oid: int) -> dict:
     p = await core.user(o["sid"])
     if u["rank"] != 15 and p and (p["rank"] >= u["rank"] or (o["from_rank"] or 0) >= u["rank"]):
         raise Fail("Скасувати наказ щодо рівного чи старшого за званням може лише Голова СБУ.", 403)
-    reverted = bool(p and p["rank"] == o["to_rank"] and p["dept"] == o["to_dept"] and p["status"] != "dismissed")
+    fired = o["otype"] == "dismiss"  # скасування не повертає на сервер: людина заходить знову й оформлює допуск
+    reverted = bool(not fired and p and p["rank"] == o["to_rank"] and p["dept"] == o["to_dept"] and p["status"] != "dismissed")
     warn = None
     if reverted:
         await db.run("UPDATE users SET rank=?, dept=?, since=? WHERE sid=?", o["from_rank"], o["from_dept"], now_ms(), o["sid"])
@@ -368,10 +406,11 @@ async def cancel(u: dict, oid: int) -> dict:
             log.warning("НП-%04d: ролі після скасування не оновлено: %s", oid, ex)
             warn = "Discord зараз не відповідає — ролі не повернуто. Синхронізуйте співробітника пізніше."
     await db.run("UPDATE orders SET status='deleted', cancelled_by=?, cancelled=? WHERE id=?", u["sid"], now_ms(), oid)
-    await db.audit(u["sid"], "Скасовано наказ про призначення", o["sid"],
-                   f"НП-{oid:04d}" + (" · звання й підрозділ повернуто" if reverted else " · звання вже змінювалось, повернення не виконано"))
+    await db.audit(u["sid"], "Скасовано наказ про звільнення" if fired else "Скасовано наказ про призначення", o["sid"],
+                   f"НП-{oid:04d}" + (" · звання й підрозділ повернуто" if reverted else " · повернення — через «Отримати допуск»" if fired
+                                     else " · звання вже змінювалось, повернення не виконано"))
     await journal(o, u, "Наказ скасовано" + (" · попереднє звання повернуто" if reverted else ""))
-    return {"reverted": reverted, "rolesWarning": warn}
+    return {"reverted": reverted, "fired": fired, "rolesWarning": warn}
 
 
 NP_STATE = {"draft": ("🕓 Проєкт · на підписі", style.GOLD), "active": ("✅ Підписано · чинний", style.GREEN),
@@ -392,7 +431,7 @@ async def np_embed(o: dict, label: str) -> discord.Embed:
                       note=f"Причина: {style.esc(o['note'])}" if o["status"] == "rejected" and o.get("note") else None, fields=[
         ("Співробітник", style.person(p) if p else f"№{o['sid']}"),
         ("Було", f"{rank_name(o['from_rank'])} · {DEPTS[o['from_dept']]['s']}"),
-        ("Призначено", f"**{to}**"),
+        ("Рішення", "**Звільнити зі служби**") if o.get("otype") == "dismiss" else ("Призначено", f"**{to}**"),
         ("Підготував", style.person(by)),
         ("Візи", " · ".join(f"{style.esc(v.get('name', ''))} ({STAGE_NAME.get(v.get('stage'), '')})" for v in _visas(o)) or None, False),
         ("Підстава", style.esc(o["reason"][:300]) if o.get("reason") else None, False),

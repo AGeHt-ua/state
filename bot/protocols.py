@@ -1,6 +1,6 @@
 """Протоколи затримання (ст. 41 ПК штату NG). Складає будь-який співробітник від Молодшого агента; після підпису протокол
-(ПЗ-0001) затверджує заступник начальника відділу і вище; затвердження саме створює звіт автора, а напарникам — бали за участь
-(core.credit_team). Відхилений автор виправляє й подає знову. Бачать автор, учасники,
+(ПЗ-0001) затверджує заступник начальника відділу і вище; затвердження саме створює звіт автора, а напарникам — бали
+(core.credit_team). Ініціатор затримання (data.initiator, 0 — сам автор) — хто безпосередньо посадив людину в ІТТ: йому повні бали. Відхилений автор виправляє й подає знову. Бачать автор, учасники,
 керівництво відділу автора, ВВБ, Голова й Заступник, куратор. Чернетку можна видалити, підписаний — анулювати з причиною."""
 import json
 import logging
@@ -68,7 +68,8 @@ def can_view(u: dict, p: dict) -> bool:
 
 
 def rights(u: dict) -> dict:
-    return {"create": can_create(u), "chief": is_chief(u), "vvb": discipline.is_vvb(u), "approve": u["rank"] >= ov.P("pz_approve") and not u.get("curator_ro")}
+    return {"create": can_create(u), "chief": is_chief(u), "vvb": discipline.is_vvb(u), "approve": u["rank"] >= ov.P("pz_approve") and not u.get("curator_ro"),
+            "initiator": True}  # сайт бачить, що бот уже зберігає ініціатора затримання
 
 
 def _clean(b: dict) -> dict:
@@ -77,6 +78,7 @@ def _clean(b: dict) -> dict:
     return {
         "when": int(b.get("when") or now_ms()), "place": s("place"),
         "team": list(dict.fromkeys(int(x) for x in (b.get("team") or []) if str(x).isdigit()))[:10],
+        "initiator": num("initiator"),
         "who": s("who", 120), "whoId": s("whoId", 40), "whoMore": s("whoMore", 300), "whoGov": bool(b.get("whoGov")),
         "photo": s("photo", 40), "photoSide": s("photoSide", 40),
         "basis": b.get("basis") if b.get("basis") in BASIS else "scene", "warrant": s("warrant", 60),
@@ -121,7 +123,7 @@ async def get(pid: int, u: dict | None = None) -> dict:
     return p
 
 
-LIST_KEYS = ("when", "place", "who", "whoId", "arts", "basis", "decision", "term", "team", "photo")
+LIST_KEYS = ("when", "place", "who", "whoId", "arts", "basis", "decision", "term", "team", "initiator", "photo")
 
 
 async def listing(u: dict) -> list[dict]:
@@ -159,8 +161,6 @@ def problems(x: dict) -> list[str]:
         bad.append("ПІБ затриманого")
     if not x.get("arts"):
         bad.append("статті КК, що інкримінуються")
-    if len(x.get("desc", "")) < 20:
-        bad.append("опис обставин (від 20 символів)")
     if x.get("basis") == "warrant" and not x.get("warrant"):
         bad.append("номер ОРД-АРЕШТ")
     if x.get("force") != "none" and not x.get("forceWhy"):
@@ -169,8 +169,6 @@ def problems(x: dict) -> list[str]:
         bad.append("позначку про роз'яснення прав")
     if not (x.get("video") or x.get("files")):
         bad.append("відеофіксацію (посилання) або файл")
-    if x.get("decision") == "short" and not x.get("term"):
-        bad.append("строк позбавлення волі")
     return bad
 
 
@@ -179,6 +177,8 @@ async def save(u: dict, b: dict) -> dict:
         raise Fail("Протокол затримання складає співробітник від звання Молодшого агента.", 403)
     x = _clean(b.get("data") or {})
     x["team"] = [t for t in x["team"] if t != u["sid"]]  # автор — не напарник сам собі
+    if x["initiator"] not in x["team"]:
+        x["initiator"] = 0
     data = json.dumps(x, ensure_ascii=False)
     if b.get("id"):
         p = await get(int(b["id"]), u)
@@ -199,8 +199,9 @@ async def _report(p: dict) -> int | None:
         return None
     team = "; напарники: " + ", ".join(f"{t['name']} №{t['sid']}" for t in p["teamUsers"]) if p["teamUsers"] else ""
     # відділ — той, що в протоколі; статус — щоб затвердження не повернуло автора з відпустки
+    kind = "warrant" if x["basis"] == "warrant" else "arrest"
     row = await core.create_act({**u, "dept": p["dept"], "status": "active"}, {
-        "type": "warrant" if x["basis"] == "warrant" else "arrest", "arts": x["arts"], "t": x["when"], "subj": x["who"],
+        "type": core.PZ_ACTS[kind] if x.get("initiator") else kind, "arts": x["arts"], "t": x["when"], "subj": x["who"],
         "evidence": x["video"], "files": x["files"], "note": f"Протокол затримання {p['no']} · {x['place']}{team}"}, protocol=True)
     return row["id"]
 
@@ -293,9 +294,12 @@ async def pz_embed(p: dict) -> discord.Embed:
                     "draft": ("↩️ Відкликано автором", style.GRAY)}.get(p["status"], (f"✅ {p['statusName']}", style.GREEN))
     term = f" · {x['term']} р." if x.get("decision") == "short" and x.get("term") else ""
     who = lambda t: f"{t.get('rankName', '')} {style.esc(t['name'])} · №{t['sid']}".strip()
+    crew = [t for t in [p.get("authorUser"), *(p.get("teamUsers") or [])] if t]
+    lead = x.get("initiator") or p["author"]
+    crew.sort(key=lambda t: t["sid"] != lead)
     what = " ".join((x.get("desc") or "").split())
     e = style.card(p["no"], "Протокол затримання · ст. 41 ПК", label, color, t=x.get("when"), fields=[
-        ("Хто затримав", "\n".join(who(t) for t in [p.get("authorUser"), *(p.get("teamUsers") or [])] if t) or "—"),
+        ("Хто затримав", "\n".join(who(t) + (" · **ініціатор**" if t["sid"] == lead else "") for t in crew) or "—"),
         ("Кого", f"**{style.esc(x.get('who') or '—')}**" + (f"\n{style.esc(x['whoId'])}" if x.get("whoId") else "")),
         ("За що", f"**ст. {style.esc(', '.join(x.get('arts', [])) or '—')} КК**" + (f"\n{style.esc(what[:300])}{'…' if len(what) > 300 else ''}" if what else ""), False),
         ("Затвердив", style.esc((p.get("approver") or {}).get("name", "—"))),

@@ -459,6 +459,28 @@ class ProtocolTests(SovaCase):
         await self.decide(await self.signed(basis="warrant", warrant="ОРД-1"))
         self.assertEqual(await self.points(), [5, 4, 0])
 
+    async def test_initiator_gets_full_points_and_the_author_one_less(self):
+        import protocols
+        p = await self.signed(initiator=2)
+        self.assertIn("№2 · **ініціатор**", (await protocols.pz_embed(await protocols.get(p["id"]))).fields[0].value)
+        p = await self.decide(p)
+        self.assertEqual(await self.points(), [2, 3, 0])
+        await self.post(1, f"/api/protocols/{p['id']}/void", {"note": "помилка в даних"})
+        self.assertEqual(await self.points(), [0, 0, 0])
+
+    async def test_initiator_by_warrant(self):
+        await self.decide(await self.signed(initiator=2, basis="warrant", warrant="ОРД-1"))
+        self.assertEqual(await self.points(), [4, 5, 0])
+
+    async def test_initiator_outside_the_team_means_the_author(self):
+        p = await self.signed(initiator=3)
+        self.assertEqual(p["data"]["initiator"], 0)
+        await self.decide(p)
+        self.assertEqual(await self.points(), [3, 2, 0])
+
+    async def test_description_and_term_are_optional(self):
+        self.assertEqual((await self.signed(desc="", term=0))["status"], "wait")
+
     async def test_void_takes_the_points_back_and_restore_needs_a_new_approval(self):
         p = await self.decide(await self.signed())
         await self.post(1, f"/api/protocols/{p['id']}/void", {"note": "помилка в даних"})
@@ -679,6 +701,51 @@ class DismissTests(SovaCase):
         self.assertEqual((await db.one("SELECT status FROM users WHERE sid=7"))["status"], "dismissed")
         self.assertEqual((await db.one("SELECT status FROM raps WHERE id=?", rid))["status"], "ok")
         return (await db.one("SELECT details FROM audit ORDER BY id DESC LIMIT 1"))["details"]
+
+    async def order(self, by, status=201, **b):
+        r = await self.client.post("/api/orders", headers=await self.headers(by), json={"otype": "dismiss", "sid": 7, "reason": "За прогули", **b})
+        out = await r.json()
+        self.assertEqual(r.status, status, out)
+        return out
+
+    async def test_order_signed_at_once_strips_roles_and_kicks(self):
+        await self.user(1, rank=15, dept="lead")
+        await self.user(7)
+        m = mock.Mock(id=7, roles=[], edit=mock.AsyncMock(), kick=mock.AsyncMock())
+        await self.order(1, 400, sign=True, reason=" ")
+        with mock.patch.object(core, "member_of", mock.AsyncMock(return_value=m)):
+            r = await self.order(1, sign=True)
+        self.assertIsNone(r["rolesWarning"])
+        m.edit.assert_awaited_once()
+        m.kick.assert_awaited_once()
+        self.assertEqual((await core.user(7))["status"], "dismissed")
+        a = await db.one("SELECT action, details FROM audit WHERE target=7 ORDER BY id DESC LIMIT 1")
+        self.assertEqual((a["action"], a["details"]), ("Звільнення (наказ)", f"НП-{r['id']:04d} · ролі знято · виключено з Discord-сервера"))
+        o = (await (await self.client.get("/api/orders", headers=await self.headers(1))).json())[0]
+        self.assertEqual((o["status"], o["otypeName"]), ("active", "Про звільнення зі служби"))
+        c = await self.client.post(f"/api/orders/{r['id']}/cancel", headers=await self.headers(1), json={})
+        self.assertEqual((await c.json())["reverted"], False)
+        self.assertEqual((await core.user(7))["status"], "dismissed")
+
+    async def test_order_project_changes_nothing_until_signed(self):
+        await self.user(1, rank=15, dept="lead")
+        await self.user(12, rank=12)
+        await self.user(7)
+        await self.user(8, dept="atc")
+        await self.order(12, 403, sid=8)                      # чужий відділ
+        with mock.patch.object(core, "has_dept_role", lambda u, d: u["dept"] == d), \
+                mock.patch.object(core, "member_of", mock.AsyncMock(return_value=None)) as member:
+            oid = (await self.order(12, sign=True))["id"]     # начальник відділу сам не підписує
+            self.assertEqual((await core.user(7))["status"], "active")
+            member.assert_not_awaited()
+            await db.run("INSERT INTO holds(sid,since) VALUES(7,?)", now_ms())
+            sign = lambda: self.client.post(f"/api/orders/{oid}/sign", headers=h, json={})
+            h = await self.headers(1)
+            self.assertEqual((await sign()).status, 409)      # під службовим розслідуванням
+            await db.run("UPDATE holds SET ended=?", now_ms())
+            r = await sign()
+            self.assertEqual(r.status, 200, await r.text())
+        self.assertEqual((await core.user(7))["status"], "dismissed")
 
     async def test_signed_report_strips_roles_and_kicks(self):
         self.assertEqual(await self.dismiss(), "ролі знято · виключено з Discord-сервера")

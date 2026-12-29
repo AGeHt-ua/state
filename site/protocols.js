@@ -21,17 +21,15 @@ function hints(x) {
   if (x.decision === "short" && +x.term > 15) warn("Скорочене провадження — лише якщо санкція (сукупність) не перевищує 15 років позбавлення волі (ст. 15 ч.4 ПК).");
   if (x.decision === "kpz" && arts.some((a) => NO_BAIL.includes(a))) info("За цими статтями застава заборонена (ст. 16.1 ч.3 ПК).");
   if ((x.items || []).some((i) => i.name) && !x.handover) warn("Вилучене здається до кімнати зберігання речових доказів не пізніше ніж за 30 хвилин (ст. 22 ПК) — вкажіть, кому і коли.");
-  info("Загальний строк затримання — 60 хвилин; очікування адвоката чи прокурора та протокольний допит його зупиняють (ст. 15 ПК).");
   return out;
 }
 
 // що ще не дає підписати (ті самі вимоги, що перевіряє бот) → поле, куди перейти
 function missing(x) {
   const no = [["who", "Ім'я затриманого", !x.who], ["place", "Місце затримання", !x.place], ["arts", "Статті КК", !(x.arts || []).length],
-    ["warrant", "Номер ОРД-АРЕШТ", x.basis === "warrant" && !x.warrant], ["desc", "Опис обставин, від 20 символів", (x.desc || "").trim().length < 20],
+    ["warrant", "Номер ОРД-АРЕШТ", x.basis === "warrant" && !x.warrant],
     ["forceWhy", "Чому застосовано силу", x.force !== "none" && !x.forceWhy], ["rights", "Роз'яснення прав", !x.rights],
-    ["video", "Відео або файл із доказами", !x.video && !(x.files || []).length && !(document.getElementById("prot-files") || { files: [] }).files.length],
-    ["term", "Строк позбавлення волі", x.decision === "short" && !+x.term]];
+    ["video", "Відео або файл із доказами", !x.video && !(x.files || []).length && !(document.getElementById("prot-files") || { files: [] }).files.length]];
   return no.filter((m) => m[2]);
 }
 
@@ -44,7 +42,8 @@ const shot = (x, k, label, no) => `<figure class="pz-shot">${x[k] ? imgTag(x[k])
 /* ---------- бланк ---------- */
 function blank(p, author) {
   const x = p.data || {}, a = author || p.authorUser || {}, M = st.meta || {}, team = p.teamUsers || [], no = p.no || "ПЗ-____";
-  const sec = (n, t, body) => `<section class="kd-sec"><h4><b>${n}</b>${t}</h4>${body}</section>`;
+  let secN = 0;  // порожні розділи не друкуємо, тож номери — по порядку
+  const sec = (t, body) => `<section class="kd-sec"><h4><b>${["I", "II", "III", "IV", "V", "VI"][secN++]}</b>${t}</h4>${body}</section>`;
   const items = (x.items || []).filter((i) => i.name), shots = SHOTS.filter(([k], i) => !i || x[k]);
   const right = (on, t, more) => `<li class="${on ? "on" : ""}"><i>${on ? "✓" : "–"}</i><div><b>${t}</b><span>${on ? esc(more || "так") : "ні"}</span></div></li>`;
   const verdict = `${esc((M.decision || {})[x.decision] || "—")}${x.decision === "short" && +x.term ? `, строк ${+x.term} р.` : ""}`;
@@ -63,17 +62,17 @@ function blank(p, author) {
         <span>Інкриміновано</span><div class="kd-arts">${(x.arts || []).length ? x.arts.map((n) => `<span>ст. ${esc(n)} КК</span>`).join("") : "—"}</div></div></section>
     <dl class="pz-facts"><div><dt>Коли</dt><dd>${dt(x.when)}</dd></div><div><dt>Де</dt><dd>${esc(x.place) || "—"}</dd></div>
       <div><dt>Підстава, ст. 14 ПК</dt><dd>${esc((M.basis || {})[x.basis] || "—")}${x.basis === "warrant" && x.warrant ? ` № ${esc(x.warrant)}` : ""}</dd></div></dl>
-    ${sec("I", "Перебіг затримання", `<p class="kd-text">${esc(x.desc) || "—"}</p>
+    ${sec("Перебіг затримання", `${x.desc ? `<p class="kd-text">${esc(x.desc)}</p>` : ""}
       <p class="pz-line"><b>Сила та спецзасоби:</b> ${esc((M.force || {})[x.force] || "—")}${x.force !== "none" && x.forceWhy ? `. ${esc(x.forceWhy)}` : ""}</p>`)}
-    ${sec("II", "Права затриманого", `<ul class="pz-rights">${right(x.rights, "Права роз'яснено", x.rightsAt && `о ${x.rightsAt}`)}${right(x.call, "Надано дзвінок")}${right(x.lawyer, "Викликано адвоката")}${right(x.prosecutor, "Викликано прокурора", x.prosecutorName)}</ul>`)}
-    ${sec("III", "Вилучено", items.length ? `<table class="pz-t"><thead><tr><th>№</th><th>Предмет</th><th>Кількість</th></tr></thead><tbody>${items.map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.qty) || "1"}</td></tr>`).join("")}</tbody></table>
-      ${x.handover ? `<p class="pz-line"><b>Передано:</b> ${esc(x.handover)}</p>` : ""}` : '<p class="kd-text">Нічого не вилучено.</p>')}
-    ${sec("IV", "Докази", `${x.video ? `<p class="pz-line"><b>Відеозапис${x.videoAt ? `, ${esc(x.videoAt)}` : ""}:</b> <span class="mono small">${esc(x.video)}</span></p>` : ""}
+    ${sec("Права затриманого", `<ul class="pz-rights">${right(x.rights, "Права роз'яснено", x.rightsAt && `о ${x.rightsAt}`)}${right(x.call, "Надано дзвінок")}${right(x.lawyer, "Викликано адвоката")}${right(x.prosecutor, "Викликано прокурора", x.prosecutorName)}</ul>`)}
+    ${items.length ? sec("Вилучено", `<table class="pz-t"><thead><tr><th>№</th><th>Предмет</th><th>Кількість</th></tr></thead><tbody>${items.map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.qty) || "1"}</td></tr>`).join("")}</tbody></table>
+      ${x.handover ? `<p class="pz-line"><b>Передано:</b> ${esc(x.handover)}</p>` : ""}`) : ""}
+    ${sec("Докази", `${x.video ? `<p class="pz-line"><b>Відеозапис${x.videoAt ? `, ${esc(x.videoAt)}` : ""}:</b> <span class="mono small">${esc(x.video)}</span></p>` : ""}
       ${(x.files || []).length ? `<p class="pz-line"><b>Файлів у справі:</b> ${x.files.length}</p>` : x.video ? "" : '<p class="kd-text">—</p>'}
       <div class="files">${S.safeUrl(x.video) ? `<a class="btn sm" href="${esc(S.safeUrl(x.video))}" target="_blank" rel="noopener">Відкрити відео</a>` : ""}${(x.files || []).map((f, i) => `<button type="button" class="btn sm" data-a="file" data-id="${esc(f)}">Файл ${i + 1}</button>`).join("")}</div>`)}
-    ${sec("V", "Рішення", `<div class="pz-verdict"><b>${verdict}</b>${+x.fine ? `<span>Штраф $${(+x.fine).toLocaleString("uk-UA")}</span>` : ""}</div>
-      <p class="pz-line"><b>Зауваження учасників:</b> ${esc(x.remarks) || "не надходили"}</p>`)}
-    ${sec("VI", "Група затримання", `<table class="pz-t"><thead><tr><th>Роль</th><th>Співробітник</th><th>Жетон</th><th>Підрозділ</th></tr></thead><tbody>${member(a, "Склав протокол")}${team.map((t) => member(t, "Напарник")).join("")}</tbody></table>`)}
+    ${sec("Рішення", `<div class="pz-verdict"><b>${verdict}</b>${+x.fine ? `<span>Штраф $${(+x.fine).toLocaleString("uk-UA")}</span>` : ""}</div>${x.remarks ? `
+      <p class="pz-line"><b>Зауваження учасників:</b> ${esc(x.remarks)}</p>` : ""}`)}
+    ${sec("Група затримання", `<table class="pz-t"><thead><tr><th>Роль</th><th>Співробітник</th><th>Жетон</th><th>Підрозділ</th></tr></thead><tbody>${member(a, x.initiator ? "Склав протокол" : "Ініціатор затримання, склав протокол")}${team.map((t) => member(t, t.sid === x.initiator ? "Ініціатор затримання" : "Напарник")).join("")}</tbody></table>`)}
     <div class="pz-sign"><span>Підпис особи, яка склала протокол</span><span class="kf-sign">${p.signed && p.status !== "draft" ? esc(a.name || "") : ""}${S.seal(a, p.status === "signed")}</span></div>
     ${p.status === "draft" ? "" : `<div class="pz-sign"><span>${p.approver ? `Затвердив: ${esc(p.approver.rank)}, № ${esc(p.approver.sid)}, ${dt(p.approver.t)}` : "Затвердив"}</span><span class="kf-sign">${p.approver ? esc(p.approver.name) : ""}${p.approver ? S.seal({ name: p.approver.name, rankName: p.approver.rank }, p.status === "signed") : ""}</span></div>`}
     <div class="act-stamp ${sc}">${sw}</div>
@@ -84,10 +83,12 @@ function blank(p, author) {
 const load = async () => (st.meta = await call("/api/protocols"));
 const mine = (p) => p.author === S.ME().me.sid || (p.data.team || []).includes(S.ME().me.sid);
 const pts = (p, partner) => { const k = p.data.basis === "warrant" ? "warrant" : "arrest", A = S.META().acts; return ((partner ? A[k + "_p"] : A[k]) || {}).p; };
+// ініціатор затримання — хто посадив людину в ІТТ: йому повні бали; не вказано — це автор
+const leads = (p, sid) => p.data.initiator ? p.data.initiator === sid : p.author === sid;
 const ST = { signed: "ok", void: "rej", rej: "rej", wait: "wait" };
 const decideBtns = (id, sm = "") => `<button class="btn ${sm} ok" data-a="protd" data-id="${id}" data-d="ok">Затвердити</button><button class="btn ${sm} bad" data-a="protd" data-id="${id}" data-d="rej">Відхилити</button>`;
 function row(p, review) {
-  const x = p.data, partner = p.author !== S.ME().me.sid, n = pts(p, partner);
+  const x = p.data, n = pts(p, !leads(p, S.ME().me.sid));
   const sub = [(x.arts || []).length && `ст. ${x.arts.map(esc).join(", ")}`, x.place && esc(x.place), `склав ${esc((p.authorUser || {}).name || "—")}`,
     (x.team || []).length && `напарників: ${x.team.length}`].filter(Boolean).join(", ");
   return `<article class="act-row st-${ST[p.status] || "cancel"}" data-a="protopen" data-id="${p.id}">
@@ -105,7 +106,7 @@ async function mineView() {
 }
 async function revView() {
   const r = await load(), list = r.items.filter((p) => p.canDecide).reverse();
-  return `${top("protrev")}<p class="muted">Після затвердження бали одразу отримують автор і напарники. Відхилений протокол повертається автору на виправлення.</p>
+  return `${top("protrev")}<p class="muted">Після затвердження бали одразу отримують ініціатор затримання й решта учасників. Відхилений протокол повертається автору на виправлення.</p>
     ${list.length ? `<div class="docs act-list">${list.map((p) => row(p, true)).join("")}</div>` : '<div class="empty">Немає протоколів, що чекають вашого рішення.</div>'}`;
 }
 function arcList() {
@@ -131,22 +132,25 @@ async function arcView() {
 }
 
 /* ---------- форма ---------- */
-const teamHtml = () => { const x = st.edit.data, n = pts(st.edit, true);
-  return st.meta.people.filter((p) => x.team.includes(p.sid)).map((p) => `<li><div><b>${esc(p.name)}</b><span>${esc(p.rankName)}, № ${p.sid}</span></div>${n === undefined ? "" : `<span class="ar-p">+${n} б.</span>`}
-    <button type="button" class="btn sm" data-a="protteamdel" data-sid="${p.sid}" aria-label="Прибрати: ${esc(p.name)}">Прибрати</button></li>`).join(""); };
+const teamHtml = () => { const x = st.edit.data;
+  return st.meta.people.filter((p) => x.team.includes(p.sid)).map((p) => { const n = pts(st.edit, p.sid !== x.initiator); return `<li><div><b>${esc(p.name)}</b><span>${esc(p.rankName)}, № ${p.sid}</span></div>
+    <label class="chk"><input type="checkbox" data-init="${p.sid}" ${p.sid === x.initiator ? "checked" : ""}> Ініціатор затримання</label>${n === undefined ? "" : `<span class="ar-p">+${n} б.</span>`}
+    <button type="button" class="btn sm" data-a="protteamdel" data-sid="${p.sid}" aria-label="Прибрати: ${esc(p.name)}">Прибрати</button></li>`; }).join(""); };
 const itemsHtml = () => st.edit.data.items.map((i, n) => `<div class="fin-item"><input class="i" data-pi="${n}" data-k="name" value="${esc(i.name)}" placeholder="Предмет, ознаки, номер зброї" aria-label="Предмет ${n + 1}">
   <input class="i" data-pi="${n}" data-k="qty" value="${esc(i.qty)}" placeholder="Кількість" aria-label="Кількість ${n + 1}"><button class="btn sm" type="button" data-a="protitemdel" data-n="${n}" aria-label="Прибрати предмет ${n + 1}">✕</button></div>`).join("");
 const upHtml = (k, l) => { const v = st.edit.data[k];
   return `<label class="pz-up"><div class="pz-shot">${v ? imgTag(v) : FACE}</div><span>${v ? "Замінити" : "Додати"}: ${l.toLowerCase()}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-shot="${k}"></label>
     ${v ? `<button type="button" class="btn sm" data-a="protshotdel" data-k="${k}">Прибрати</button>` : ""}`; };
-const checkHtml = (x) => { const m = missing(x), all = 7 + (x.basis === "warrant") + (x.force !== "none") + (x.decision === "short") - 1;
+const checkHtml = (x) => { const m = missing(x), all = 5 + (x.basis === "warrant") + (x.force !== "none");
   return `<h3>${m.length ? `Залишилося заповнити: ${m.length}` : "Можна підписувати"}</h3><div class="pz-bar"><i style="width:${Math.round(100 * Math.max(0, all - m.length) / all)}%"></i></div>
     ${m.map(([k, t]) => `<button type="button" data-a="protgo" data-k="${k}">${t}</button>`).join("")}`; };
 const hintsHtml = (x) => hints(x).map(([k, t]) => `<p class="note ${k === "warn" ? "warn" : ""}">${esc(t)}</p>`).join("");
 const meAuthor = () => { const m = S.ME().me; return { name: m.name, rankName: m.rankName, sid: m.sid, deptName: (S.META().depts[m.dept] || {}).n || m.deptName }; };
 const draftDoc = () => ({ ...st.edit, status: "draft", teamUsers: st.meta.people.filter((q) => st.edit.data.team.includes(q.sid)) });
 
-const teamNote = () => pts(st.edit, true) === undefined ? "" : `Вам +${pts(st.edit)} б., кожному напарнику +${pts(st.edit, true)} б. після затвердження`;
+const teamNote = () => pts(st.edit, true) === undefined ? "" : `Ініціатору +${pts(st.edit)} б., решті по +${pts(st.edit, true)} б. після затвердження`;
+// чи заповнено щось у «Додатково» — тоді блок одразу відкритий
+const hasMore = (x) => { const d = fresh(); return ["photoSide", "whoMore", "whoGov", "force", "rightsAt", "call", "lawyer", "prosecutor", "handover", "videoAt", "decision", "remarks"].some((k) => x[k] !== d[k]) || +x.term || +x.fine || x.items.some((i) => i.name); };
 function editView() {
   const e = st.edit, x = e.data, M = st.meta, me = S.ME().me;
   const opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -156,28 +160,33 @@ function editView() {
   return `<div class="kd-bar"><button class="btn" data-a="protback">← До протоколів</button><span class="sp"></span>
       <button class="btn" data-a="protsave">Зберегти чернетку</button><button class="btn gold" data-a="protsave" data-sign="1">Підписати й подати</button></div>
     <div class="pz-edit"><form class="pz-form" onsubmit="return false">
-      ${card("Затриманий", `<div class="wide pz-ups">${SHOTS.map(([k, l]) => `<div id="up-${k}">${upHtml(k, l)}</div>`).join("")}
-          <div class="pz-ups-f">${f("who", "Ім'я та прізвище")}${f("whoId", "ID або паспорт")}${f("whoMore", "Прикмети, організація (за потреби)")}${chk("whoGov", "Співробітник державного органу або силовик")}</div></div>`)}
-      ${card("Коли, де й за що", `<label class="f"><span>Дата і час</span><input class="i" type="datetime-local" data-px="when" value="${local(x.when)}"></label>
+      ${card("Затриманий", `<div class="wide pz-ups"><div id="up-photo">${upHtml("photo", "Анфас")}</div>
+          <div class="pz-ups-f">${f("who", "Ім'я та прізвище")}${f("whoId", "ID або паспорт")}</div></div>`)}
+      ${card("Затримання", `<label class="f"><span>Дата і час</span><input class="i" type="datetime-local" data-px="when" value="${local(x.when)}"></label>
         ${f("place", "Місце затримання", 'placeholder="Vinewood Blvd, біля АЗС"')}
+        <label class="f wide"><span>Статті КК, через кому</span><input class="i mono" data-px="arts" value="${esc((x.arts || []).join(", "))}" placeholder="263, 342"></label>
         <label class="f"><span>Підстава, ст. 14 ПК</span><select class="i" data-px="basis">${opt(M.basis, x.basis)}</select></label>
         ${f("warrant", "Номер ОРД-АРЕШТ", x.basis === "warrant" ? "" : "disabled")}
-        <label class="f wide"><span>Статті КК, через кому</span><input class="i mono" data-px="arts" value="${esc((x.arts || []).join(", "))}" placeholder="263, 342"></label>`)}
-      ${card("Напарники", `<label class="f wide"><span>Знайдіть за жетоном, ім'ям або званням</span><select class="i" id="prot-team-sel"><option value="">Оберіть співробітника</option>
+        <label class="f wide"><span>Коротко, що сталося (за бажанням)</span><textarea class="i" data-px="desc">${esc(x.desc)}</textarea></label>
+        <div class="wide">${chk("rights", "Права роз'яснено (Міранда)")}</div>`)}
+      ${card("Хто затримував", `<label class="f wide"><span>Додати напарника</span><select class="i" id="prot-team-sel"><option value="">Оберіть співробітника</option>
           ${M.people.filter((p) => p.sid !== me.sid).map((p) => `<option value="${p.sid}">${esc(p.name)} · ${esc(p.rankName)} · ${p.sid}</option>`).join("")}</select></label>
-        <ul class="wide pz-team" id="prot-team">${teamHtml()}</ul>`, `<span id="prot-pts">${teamNote()}</span>`)}
-      ${card("Перебіг затримання", `<label class="f wide"><span>Що сталося і як затримали</span><textarea class="i kf-big" data-px="desc">${esc(x.desc)}</textarea></label>
+        <ul class="wide pz-team" id="prot-team">${teamHtml()}</ul>
+        <p class="wide muted small" style="margin:0">Позначте того, хто безпосередньо посадив людину в ІТТ. Якщо нікого не позначено, ініціатор — ви.</p>`, `<span id="prot-pts">${teamNote()}</span>`)}
+      ${card("Докази", `${f("video", "Посилання на відео", 'placeholder="https://…"', "wide")}
+        <label class="f wide"><span>Або скріни, відео, PDF, до 5 файлів${(x.files || []).length ? `. Уже додано: ${x.files.length}` : ""}</span><input class="i" id="prot-files" type="file" multiple accept="image/*,video/mp4,application/pdf"></label>${S.tagSelect('id="prot-tag"', st.tag || "")}`)}
+      <details class="card pz-more" ${hasMore(x) ? "open" : ""}><summary>Додатково, за потреби <span class="muted small">сила, вилучене, адвокат, строк і штраф</span></summary><div class="form-grid">
+        <div class="wide pz-ups"><div id="up-photoSide">${upHtml("photoSide", "Профіль")}</div>
+          <div class="pz-ups-f">${f("whoMore", "Прикмети, організація")}${chk("whoGov", "Співробітник державного органу або силовик")}</div></div>
         <label class="f"><span>Сила та спецзасоби</span><select class="i" data-px="force">${opt(M.force, x.force)}</select></label>
-        ${f("forceWhy", "Чому застосували", x.force === "none" ? "disabled" : "")}`)}
-      ${card("Права затриманого", `<div class="wide pz-chk">${chk("rights", "Права роз'яснено (Міранда)")}${chk("call", "Надано дзвінок, до 3 хв")}${chk("lawyer", "Викликано адвоката")}${chk("prosecutor", "Викликано прокурора або ДБР")}</div>
-        ${f("rightsAt", "О котрій роз'яснено права", 'placeholder="14:05"')}${f("prosecutorName", "Ім'я прокурора", x.prosecutor ? "" : "disabled")}`, "ст. 15 ПК")}
-      ${card("Вилучене", `<div class="wide fin-items" id="prot-items">${itemsHtml()}</div><div class="wide"><button class="btn sm" type="button" data-a="protitemadd">Додати предмет</button></div>
-        ${f("handover", "Кому і коли передано", 'placeholder="Кімната речових доказів, 14:30"', "wide")}`)}
-      ${card("Докази", `${f("video", "Посилання на відео", 'placeholder="https://…"')}${f("videoAt", "Таймкод", 'placeholder="02:15–07:40"')}
-        <label class="f wide"><span>Скріни, відео, PDF, до 5 файлів${(x.files || []).length ? `. Уже додано: ${x.files.length}` : ""}</span><input class="i" id="prot-files" type="file" multiple accept="image/*,video/mp4,application/pdf"></label>`)}
-      ${card("Рішення", `<label class="f wide"><span>Що вирішено</span><select class="i" data-px="decision">${opt(M.decision, x.decision)}</select></label>
+        ${f("forceWhy", "Чому застосували", x.force === "none" ? "disabled" : "")}
+        <div class="wide pz-chk">${chk("call", "Надано дзвінок, до 3 хв")}${chk("lawyer", "Викликано адвоката")}${chk("prosecutor", "Викликано прокурора або ДБР")}</div>
+        ${f("rightsAt", "О котрій роз'яснено права", 'placeholder="14:05"')}${f("prosecutorName", "Ім'я прокурора", x.prosecutor ? "" : "disabled")}
+        <div class="wide fin-items" id="prot-items">${itemsHtml()}</div><div class="wide"><button class="btn sm" type="button" data-a="protitemadd">Додати вилучений предмет</button></div>
+        ${f("handover", "Кому і коли передано вилучене", 'placeholder="Кімната речових доказів, 14:30"')}${f("videoAt", "Таймкод відео", 'placeholder="02:15–07:40"')}
+        <label class="f wide"><span>Рішення</span><select class="i" data-px="decision">${opt(M.decision, x.decision)}</select></label>
         ${f("term", "Строк, років", `type="number" min="0" ${x.decision === "short" ? "" : "disabled"}`)}${f("fine", "Штраф, $", 'type="number" min="0"')}
-        <label class="f wide"><span>Зауваження затриманого чи учасників</span><textarea class="i" data-px="remarks">${esc(x.remarks)}</textarea></label>${S.tagSelect('id="prot-tag"', st.tag || "")}`)}
+        <label class="f wide"><span>Зауваження затриманого чи учасників</span><textarea class="i" data-px="remarks">${esc(x.remarks)}</textarea></label></div></details>
     </form>
     <aside class="pz-side"><div class="card pz-check" id="prot-check" aria-live="polite">${checkHtml(x)}</div><div id="prot-hints">${hintsHtml(x)}</div>
       <div class="pz-prev" id="prot-prev">${blank(draftDoc(), meAuthor())}</div></aside></div>`;
@@ -192,7 +201,7 @@ async function docView(id) {
   const W = { create: "Створено чернетку", sign: "Підписано й подано на затвердження", recall: "Відкликано автором", ok: "Затверджено", rej: "Відхилено", report: "Звіт подано повторно", void: "Анульовано", restore: "Відновлено", delete: "Видалено" };
   const late = !(p.status === "signed" && p.act_id) && x.when < p.signed - 7 * 864e5;
   const credit = !["wait", "signed"].includes(p.status) ? "" : `<div class="pz-pts"><b>${late ? "Без балів: подано пізніше ніж за 7 діб" : p.status === "wait" ? "Бали після затвердження" : { wait: "Звіт чекає підтвердження", ok: "Бали зараховано" }[p.actStatus] || "Балів немає"}</b>
-      ${!late && (p.status === "wait" || ["wait", "ok"].includes(p.actStatus)) && pts(p, true) !== undefined ? `<ul><li>${esc((p.authorUser || {}).name || "Автор")}<span class="ar-p">+${pts(p)} б.</span></li>${p.teamUsers.map((t) => `<li>${esc(t.name)}<span class="ar-p">+${pts(p, true)} б.</span></li>`).join("")}</ul>` : ""}
+      ${!late && (p.status === "wait" || ["wait", "ok"].includes(p.actStatus)) && pts(p, true) !== undefined ? `<ul>${[p.authorUser || { sid: p.author, name: "Автор" }, ...p.teamUsers].map((t) => `<li>${esc(t.name)}${leads(p, t.sid) ? ", ініціатор" : ""}<span class="ar-p">+${pts(p, !leads(p, t.sid))} б.</span></li>`).join("")}</ul>` : ""}
       ${p.status === "signed" && p.act_id && p.actStatus && p.actStatus !== "deleted" && (my || S.ME().me.rank >= 8) ? `<button class="btn sm" data-a="actopen" data-id="${p.act_id}">Відкрити звіт</button>` : ""}</div>`;
   return `<div class="kd-bar"><button class="btn" data-a="protback">← До протоколів</button><span class="sp"></span>
       ${p.status === "draft" ? (my ? '<button class="btn" data-a="protedit">Редагувати</button><button class="btn gold" data-a="protsign">Підписати й подати</button>' : "")
@@ -257,6 +266,11 @@ document.addEventListener("change", (e) => {
     if (!x.team.includes(v)) x.team.push(v);
     patch("prot-team", teamHtml);
   }
+  if (d.init && st.edit) {  // ініціатор один: нова галочка знімає попередню
+    st.edit.data.initiator = e.target.checked ? +d.init : 0;
+    patch("prot-team", teamHtml);
+    document.querySelector(`[data-init="${d.init}"]`).focus();
+  }
 });
 const onFilter = (e) => { const k = e.target.dataset.pf; if (k) { st.f[k] = e.target.value; $id("prot-arc").innerHTML = arcList(); } };
 document.addEventListener("input", onFilter);
@@ -264,7 +278,7 @@ document.addEventListener("input", onFilter);
 const run = async (b, fn) => { if (b) b.disabled = true; try { await fn(); } catch (e) { toast(e.message, 1); } if (b) b.disabled = false; };
 const docName = () => `${st.doc.no}_Протокол_затримання_${st.doc.data.who || ""}`;
 const NOF = { q: "", st: "", dept: "", from: "", to: "" };
-const fresh = () => ({ when: Date.now(), place: "", team: [], who: "", whoId: "", whoMore: "", whoGov: false, photo: "", photoSide: "", basis: "scene", warrant: "", arts: [], desc: "",
+const fresh = () => ({ when: Date.now(), place: "", team: [], initiator: 0, who: "", whoId: "", whoMore: "", whoGov: false, photo: "", photoSide: "", basis: "scene", warrant: "", arts: [], desc: "",
   force: "none", forceWhy: "", rights: true, rightsAt: "", call: false, lawyer: false, prosecutor: false, prosecutorName: "",
   items: [{ name: "", qty: "" }], handover: "", video: "", videoAt: "", files: [], decision: "short", term: 0, fine: 0, remarks: "" });
 Object.assign(st, { f: { ...NOF }, shots: {} });
@@ -286,9 +300,9 @@ async function protImage(id) {
   try { const p = await call(`/api/protocols/${id}`); return await S.docImage("pz", id, await protA4(p)); } catch (e) { console.warn(e); return false; }
 }
 S.docImageFns.pz = protImage;
-// сайт оновлюється раніше за бота: старий бот не зберіг би фото й не нарахував балів
+// сайт оновлюється раніше за бота: старий бот не зберіг би ініціатора затримання
 const botReady = async () => {
-  if ((await load()).rights.approve === undefined) throw new Error("Бот саме оновлюється. Не закривайте сторінку й спробуйте за кілька хвилин.");
+  if ((await load()).rights.initiator === undefined) throw new Error("Бот саме оновлюється. Не закривайте сторінку й спробуйте за кілька хвилин.");
 };
 const askSign = () => S.ask("Підписати протокол? Він піде на затвердження керівництву відділу. Поки його не розглянули, протокол можна відкликати й виправити.", "Підписати", { bad: false });
 const sign = async (id) => {
@@ -301,8 +315,8 @@ Object.assign(S.actions, {
   protback: () => { if (st.edit) { st.id = st.edit.id || null; st.edit = null; } else st.id = null; S.render(); },
   protedit: () => { const p = st.doc; st.edit = { id: p.id, data: { ...fresh(), ...JSON.parse(JSON.stringify(p.data)) } }; if (!st.edit.data.items.length) st.edit.data.items.push({ name: "", qty: "" }); S.render(); scrollTo(0, 0); },
   protarcreset: () => { st.f = { ...NOF }; S.render(); },
-  protgo: (b) => { const el = document.querySelector(`[data-px="${b.dataset.k}"]`); el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); },
-  protteamdel: (b) => { st.edit.data.team = st.edit.data.team.filter((s) => s !== +b.dataset.sid); patch("prot-team", teamHtml); },
+  protgo: (b) => { const el = document.querySelector(`[data-px="${b.dataset.k}"]`), more = el.closest("details"); if (more) more.open = true; el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); },
+  protteamdel: (b) => { st.edit.data.team = st.edit.data.team.filter((s) => s !== +b.dataset.sid); if (st.edit.data.initiator === +b.dataset.sid) st.edit.data.initiator = 0; patch("prot-team", teamHtml); },
   protitemadd: () => { read(); st.edit.data.items.push({ name: "", qty: "" }); patch("prot-items", itemsHtml); $id("prot-items").lastElementChild.querySelector("input").focus(); },
   protitemdel: (b) => { read(); st.edit.data.items.splice(+b.dataset.n, 1); patch("prot-items", itemsHtml); },
   protshotdel: (b) => { const k = b.dataset.k; st.edit.data[k] = ""; patch(`up-${k}`, () => upHtml(k, Object.fromEntries(SHOTS)[k])); },
@@ -334,8 +348,8 @@ Object.assign(S.actions, {
   }),
   protx: (b) => run(b, async () => {
     const x = b.dataset.x, body = {}, id = st.doc.id;
-    if (x === "void") { body.note = await S.ask("Чому анулюєте протокол? Бали автора й напарників за нього буде знято.", "Анулювати", { reason: true }); if (!body.note) return; }
-    if (x === "delete" && !await S.ask(["draft", "rej"].includes(st.doc.status) ? "Видалити цей протокол? Його ще не затверджено." : "Видалити протокол? Бали автора й напарників за нього буде знято.", "Видалити")) return;
+    if (x === "void") { body.note = await S.ask("Чому анулюєте протокол? Бали всіх учасників за нього буде знято.", "Анулювати", { reason: true }); if (!body.note) return; }
+    if (x === "delete" && !await S.ask(["draft", "rej"].includes(st.doc.status) ? "Видалити цей протокол? Його ще не затверджено." : "Видалити протокол? Бали всіх учасників за нього буде знято.", "Видалити")) return;
     await call(`/api/protocols/${id}/${x}`, { json: body });
     toast({ recall: "Протокол відкликано, це знову чернетка", void: "Протокол анульовано", restore: "Протокол відновлено, він знову на затвердженні", delete: "Видалено" }[x]);
     if (x === "delete") st.id = null;

@@ -59,8 +59,9 @@
 .pz-up:hover .pz-shot,.pz-up:focus-within .pz-shot{border-color:var(--gold)}
 .pz-up .pz-shot{width:120px;height:152px;border-color:var(--line2)}.pz-up .pz-shot svg{left:10px}
 .pz-team{margin:0;padding:0;list-style:none}.pz-team:empty{display:none}
-.pz-team li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
-.pz-team li>div{flex:1;min-width:0}.pz-team li>div span{display:block;font-size:13px;color:var(--muted)}
+.pz-team li{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.pz-team li>div{flex:1;min-width:150px}.pz-team li>div span{display:block;font-size:13px;color:var(--muted)}
+.pz-more summary{cursor:pointer;font-weight:600}.pz-more[open] summary{margin-bottom:14px}
 .pz-chk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pz-side{position:sticky;top:90px;display:grid;gap:12px;max-height:calc(100vh - 110px);overflow:auto}
 .pz-side .note{margin:0 0 6px;font-size:13px}
