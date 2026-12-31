@@ -31,8 +31,14 @@ STAGE_NAME = {"to": "віза начальника відділу, куди пе
 
 
 def can_sign(u: dict) -> bool:
-    """Підписують накази Голова СБУ та Заступник Голови (поріг — в адмін-панелі)."""
-    return u["rank"] >= ov.P("order_sign")
+    """Підписують накази Голова СБУ та Заступник Голови (поріг з адмін-панелі не опускається нижче 14); решта лише готує проєкти."""
+    return u["rank"] >= max(14, ov.P("order_sign"))
+
+
+def sign_title(o: dict, signer: dict | None) -> str:
+    """Посада в підписі: Голова або Заступник Голови. Звання — на момент підпису (у старих наказах — поточне)."""
+    rank = o.get("signed_rank") or (signer or {}).get("rank")
+    return "Заступник Голови" if rank == 14 else "Голова"
 
 
 def _role_depts(u: dict) -> list[str]:
@@ -289,7 +295,8 @@ async def sign(u: dict, oid: int, tag: str | None = None) -> dict:
         return await _sign_dismiss(u, o, p, tag)
     t = now_ms()
     # «Було» фіксуємо на момент підпису — з проєкту звання могло змінитися
-    await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, signed_by=?, signed=? WHERE id=?", p["rank"], p["dept"], u["sid"], t, oid)
+    await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, signed_by=?, signed_rank=?, signed=? WHERE id=?",
+                 p["rank"], p["dept"], u["sid"], u["rank"], t, oid)
     await db.run("UPDATE users SET rank=?, dept=?, since=? WHERE sid=?", o["to_rank"], o["to_dept"], t if o["to_rank"] != p["rank"] else p["since"], p["sid"])
     keep = {o["to_dept"], *extra_list(o["extra"])}
     if o["to_rank"] == 13 and o["extra"]:
@@ -324,8 +331,8 @@ async def _sign_dismiss(u: dict, o: dict, p: dict, tag: str | None) -> dict:
         raise Fail("Співробітника вже немає у складі.")
     await flags.dismiss_block(p["sid"])  # розслідування могли оголосити вже після підготовки проєкту
     oid, no = o["id"], f"НП-{o['id']:04d}"
-    await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, to_rank=?, to_dept=?, signed_by=?, signed=? WHERE id=?",
-                 p["rank"], p["dept"], p["rank"], p["dept"], u["sid"], now_ms(), oid)
+    await db.run("UPDATE orders SET status='active', stage='sign', from_rank=?, from_dept=?, to_rank=?, to_dept=?, signed_by=?, signed_rank=?, signed=? WHERE id=?",
+                 p["rank"], p["dept"], p["rank"], p["dept"], u["sid"], u["rank"], now_ms(), oid)
     warn = await core.dismiss(u, p, "Звільнення (наказ)", f"звільнення наказом {no}", f"{no} · ")
     o = await get(oid)
     try:  # звільнення вже чинне: збій Discord його не скасовує
@@ -425,14 +432,15 @@ async def np_embed(o: dict, label: str) -> discord.Embed:
     if o["status"] == "draft":
         state = f"🕓 Проєкт · {STAGE_NAME[stage_of(o)]}"
     if sg:
-        state += f" · {style.esc(sg['name'])} · {style.when(o.get('signed'))}"
+        title = f"{sign_title(o, sg)} " if o["status"] == "active" else ""
+        state += f" · {title}{style.esc(sg['name'])} · {style.when(o.get('signed'))}"
     to = to_label(o)
     return style.card(f"НП-{o['id']:04d}", "Наказ · " + OTYPES.get(o.get("otype") or "appoint", OTYPES["appoint"]).lower(), state, color, t=o.get("signed") or o["t"],
                       note=f"Причина: {style.esc(o['note'])}" if o["status"] == "rejected" and o.get("note") else None, fields=[
         ("Співробітник", style.person(p) if p else f"№{o['sid']}"),
         ("Було", f"{rank_name(o['from_rank'])} · {DEPTS[o['from_dept']]['s']}"),
         ("Рішення", "**Звільнити зі служби**") if o.get("otype") == "dismiss" else ("Призначено", f"**{to}**"),
-        ("Підготував", style.person(by)),
+        ("Підготував", None if o["status"] == "active" and o["by_sid"] == o.get("signed_by") else style.person(by)),
         ("Візи", " · ".join(f"{style.esc(v.get('name', ''))} ({STAGE_NAME.get(v.get('stage'), '')})" for v in _visas(o)) or None, False),
         ("Підстава", style.esc(o["reason"][:300]) if o.get("reason") else None, False),
     ])
@@ -460,7 +468,7 @@ async def listing(u: dict) -> list[dict]:
     for o in rows:
         p, by = await core.user(o["sid"]), await core.user(o["by_sid"])
         sg = await core.user(o["signed_by"]) if o.get("signed_by") else None
-        out.append({**o, "name": p["name"] if p else f"№{o['sid']}", "byName": by["name"] if by else "—", "signedName": sg["name"] if sg else None,
+        out.append({**o, "name": p["name"] if p else f"№{o['sid']}", "byName": by["name"] if by else "—", "signedName": sg["name"] if sg else None, "signTitle": sign_title(o, sg),
                     "curRank": rank_name(p["rank"]) if p else "",
                     "fromRank": rank_name(o["from_rank"]), "toRank": rank_name(o["to_rank"]), "extras": extra_list(o.get("extra")),
                     "otype": o.get("otype") or "appoint", "otypeName": OTYPES.get(o.get("otype") or "appoint"),
@@ -502,8 +510,8 @@ async def create_free(u: dict, b: dict) -> dict:
         sid = p["sid"]
     elif to != "all":
         raise Fail("Невідомий адресат наказу.")
-    oid = await db.run("INSERT INTO orders(sid,kind,title,body,by_sid,t,status,otype,extra) VALUES(?,?,?,?,?,?,?,?,?)",
-                       sid, "free", title, text, u["sid"], now_ms(), "active", to, ",".join(depts) or None)
+    oid = await db.run("INSERT INTO orders(sid,kind,title,body,by_sid,signed_rank,t,status,otype,extra) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       sid, "free", title, text, u["sid"], u["rank"], now_ms(), "active", to, ",".join(depts) or None)
     o = await get(oid)
     missed = await free_post(o)
     # кадровий аудит бачать начальники всіх відділів — назву наказу для окремих відділів туди не пишемо
@@ -530,7 +538,7 @@ async def ng_embed(o: dict, by: dict | None, cancelled_by: dict | None = None) -
     return style.card(f"НГ-{o['id']:04d}", "Наказ Голови СБУ", state, color, t=o["t"], fields=[
         ("Назва", f"**«{style.esc(o['title'])}»**", False),
         ("Кому", style.esc(await ng_to(o)), False),
-        ("Підписав", style.person(by)),
+        ("Підписав", f"{sign_title(o, by)} {style.person(by, False)}"),
         ("Дата", style.when(o["t"])),
     ])
 
@@ -572,5 +580,5 @@ async def listing_free(u: dict) -> list[dict]:
         by = await core.user(o["by_sid"])
         out.append({k: o[k] for k in ("id", "title", "body", "t", "by_sid")}
                    | {"to": o.get("otype") or "all", "toName": await ng_to(o)}
-                   | {"byName": by["name"] if by else "—", "byRank": rank_name(by["rank"]) if by else ""})
+                   | {"byName": by["name"] if by else "—", "byRank": rank_name(by["rank"]) if by else "", "signTitle": sign_title(o, by)})
     return out

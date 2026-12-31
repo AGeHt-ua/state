@@ -360,6 +360,24 @@ class ReviewPointsTests(SovaCase):
         await orders.reject(self.head, ids[1], "помилка")
         self.assertEqual(await self.pts(15), 1)
 
+    async def test_deputy_signs_as_deputy_and_others_only_prepare(self):
+        import orders
+        import overrides
+        head, deputy, mgr = await self.user(25, 15, "lead"), await self.user(24, 14, "lead"), await self.user(23, 13, "lead")
+        with mock.patch.dict(overrides._perms, {"order_sign": 11}):   # навіть з опущеним порогом
+            self.assertEqual([orders.can_sign(x) for x in (head, deputy, mgr)], [True, True, False])
+        for sid, by in ((31, head), (32, deputy)):
+            await self.user(sid)
+            oid = await db.run("INSERT INTO orders(sid,kind,from_rank,to_rank,from_dept,to_dept,by_sid,t,status,otype,stage,route,visas) "
+                               "VALUES(?,'appoint',3,4,'orv','orv',23,?,'draft','appoint','sign','sign','[]')", sid, now_ms())
+            await orders.sign(by, oid)
+            await orders.create_free(by, {"title": "Наказ", "body": "Текст наказу для всіх."})
+        await db.run("UPDATE users SET rank=15 WHERE sid=24")   # підвищення не змінює старий підпис
+        want = {25: "Голова", 24: "Заступник Голови"}
+        nps = await orders.listing(head)
+        self.assertEqual({o["signed_by"]: o["signTitle"] for o in nps if o["signed_by"]}, want)
+        self.assertEqual({o["by_sid"]: o["signTitle"] for o in await orders.listing_free(head)}, want)
+
     async def test_junior_reviewers_are_counted_only_from_now_on(self):
         await self.user(8, 8, "academy")
         await db.set_setting("review_pts_since", 1)

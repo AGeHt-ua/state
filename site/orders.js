@@ -35,6 +35,9 @@ function deptFor(f, p) {
   return f.dept || (p && OPS().includes(p.dept) ? p.dept : OPS()[0]);
 }
 
+// підпис: Голова або Заступник Голови; посаду підписаного наказу віддає бот (signTitle)
+const signer = (t) => `${t || "Голова"} Служби безпеки штату NG`;
+const myTitle = () => S.ME().me.rank === 14 ? "Заступник Голови" : "Голова";
 // правова підстава й підсумок для бланка; п. 5.2 Статуту — лише про призначення
 const LAW = (ot) => `Керуючись Внутрішнім статутом Служби безпеки штату NG${ot === "dismiss" ? "" : " (р. V, п. 5.2)"},`;
 const FIRE = "<b>звільнити зі служби</b> в Службі безпеки штату NG";
@@ -55,7 +58,7 @@ function blank(staff) {
     <p style="text-indent:0"><b>НАКАЗУЮ:</b> ${p ? `${esc(p.rankName.toLowerCase())} ${esc(p.name)}, жетон №${p.sid},` : "________________,"}
       ${what}.</p>
     <p style="text-indent:0">Відділу кадрів та підготовки персоналу внести зміни до особової справи.</p>
-    <div class="blank-sign"><span>Голова Служби безпеки штату NG</span><span>${S.ME().appoint.sign ? `<span class="kf-sign">${esc(me.name)}</span>` : "__________ (підпис)"}</span></div>
+    <div class="blank-sign"><span>${signer(S.ME().appoint.sign && myTitle())}</span><span>${S.ME().appoint.sign ? `<span class="kf-sign">${esc(me.name)}</span>` : "__________ (підпис)"}</span></div>
     ${S.ME().appoint.sign ? "" : `<div class="small" style="margin-top:8px">Проєкт підготував: ${esc(me.rankName)} ${esc(me.name)}</div>`}
     <div class="blank-stamp">ЄІС «СОВА»</div>
   </div>`;
@@ -76,8 +79,8 @@ function apDoc(o) {
         : `призначити на посаду <b>${esc((o.toRank || "").toLowerCase())}</b>${o.to_dept === "lead" ? (extras(o).length ? ` (${dnames(extras(o), "n")})` : "") : D[o.to_dept] ? ` (${[o.to_dept, ...extras(o)].map((k) => esc(D[k].n)).join(", ")})` : ""}`}.</p>
     ${(o.visas || []).length ? `<div class="small" style="margin-top:8px">Погоджено: ${o.visas.map((v) => esc(v.name)).join(", ")}</div>` : ""}
     <p style="text-indent:0">Відділу кадрів та підготовки персоналу внести зміни до особової справи.</p>
-    <div class="blank-sign"><span>Голова Служби безпеки штату NG</span><span>${signed && o.signedName ? `<span class="kf-sign">${esc(o.signedName)}${S.seal({ rank: 15, name: o.signedName })}</span>` : "__________ (підпис)"}</span></div>
-    <div class="small" style="margin-top:8px">Проєкт підготував: ${esc(o.byName || "")}${o.status === "rejected" ? ` · ВІДХИЛЕНО${o.note ? ": " + esc(o.note) : ""}` : o.status === "draft" ? " · ПРОЄКТ, не підписано" : ""}</div>
+    <div class="blank-sign"><span>${signer(signed && o.signTitle)}</span><span>${signed && o.signedName ? `<span class="kf-sign">${esc(o.signedName)}${S.seal({ rank: 15, name: o.signedName })}</span>` : "__________ (підпис)"}</span></div>
+    ${signed && o.by_sid === o.signed_by ? "" : `<div class="small" style="margin-top:8px">Проєкт підготував: ${esc(o.byName || "")}${o.status === "rejected" ? ` · ВІДХИЛЕНО${o.note ? ": " + esc(o.note) : ""}` : o.status === "draft" ? " · ПРОЄКТ, не підписано" : ""}</div>`}
     <div class="blank-stamp">ЄІС «СОВА»</div>
   </div>`;
 }
@@ -108,7 +111,7 @@ const ngPaper = (o, draft) => `<article class="blank ng-doc">
     <h3 class="ng-title">${esc(o.title || "Назва наказу")}</h3>
     <p class="ng-to">Кому: ${esc(draft ? ngTo() : o.toName || "Увесь особовий склад СБУ")}</p>
     <p class="ng-body">${esc(o.body || "Текст наказу…")}</p>
-    <div class="blank-sign"><span>${esc(o.byRank || S.ME().me.rankName)}</span><span class="kf-sign">${esc(o.byName || S.ME().me.name)}${S.seal({ rank: 15, name: o.byName }, !draft)}</span></div>
+    <div class="blank-sign"><span>${signer(draft ? myTitle() : o.signTitle)}</span><span class="kf-sign">${esc(o.byName || S.ME().me.name)}${S.seal({ rank: 15, name: o.byName }, !draft)}</span></div>
     <div class="blank-stamp">ЄІС «СОВА»</div>
   </article>`;
 const ngA4 = (o) => S.a4(ngPaper(o, false), ngNo(o.id), { noTo: true, date: fmtDT(o.t), sub: "Наказ Голови Служби безпеки" });
@@ -162,7 +165,7 @@ function npDesk(o) {
       ${o.status === "active" && sign ? `<button class="btn bad" data-a="apcancel" data-id="${o.id}">↩ Скасувати наказ</button>` : ""}
       ${o.status !== "active" && (sign || o.by_sid === me.sid) ? `<button class="btn" data-a="apdel" data-id="${o.id}">🗑 Видалити</button>` : ""}` };
 }
-const ngDesk = (o) => ({ title: o.title, sub: `${o.byRank || "Голова СБУ"} ${o.byName}`, paper: ngPaper(o, false),
+const ngDesk = (o) => ({ title: o.title, sub: `${o.signTitle || "Голова"} СБУ ${o.byName}`, paper: ngPaper(o, false),
   info: o.to === "depts" ? `<p class="note">Для відділів: <b>${esc(o.toName)}</b>. Інші відділи цього наказу не бачать.</p>` : "",
   acts: `<button class="btn" data-a="ngpdf" data-id="${o.id}">⬇ PDF</button>${S.docImgBtn("ng", o.id)}
     ${o.by_sid === S.ME().me.sid || S.ME().me.rank === 15 ? `<button class="btn bad" data-a="ngdel" data-id="${o.id}">↩ Скасувати наказ</button>` : ""}` });
@@ -238,7 +241,7 @@ async function npForm() {
       ${p && r && r < p.rank ? '<p class="note warn">Нове звання нижче за поточне. Для пониження як стягнення краще використати «Дисципліну».</p>' : ""}
       <div class="acts">${S.ME().appoint.sign ? '<button class="btn" type="submit" data-sign="0">Зберегти як проєкт</button><button class="btn gold" type="submit" data-sign="1">Підписати наказ</button>'
         : '<button class="btn gold" type="submit" data-sign="0">Подати проєкт на підпис</button>'}</div>
-      <details class="od-how"><summary>Як проєкт стає наказом</summary><p>При переведенні — віза начальника відділу, куди переводять; для ОРВ і ДЕБ (або відділів з вкладки «Управління») — начальник управління; далі підпис Заступника Голови або Голови СБУ. Після підпису бот змінить звання, відділ, ролі в Discord і нікнейм, а за наказом про звільнення — зніме всі ролі й виключить із сервера.</p></details></form>
+      <details class="od-how"><summary>Як проєкт стає наказом</summary><p>При переведенні — віза начальника відділу, куди переводять; для ОРВ і ДЕБ (або відділів з вкладки «Управління») — начальник управління; далі підпис Голови СБУ або Заступника Голови СБУ. Після підпису бот змінить звання, відділ, ролі в Discord і нікнейм, а за наказом про звільнення — зніме всі ролі й виключить із сервера.</p></details></form>
     <section class="od-desk" aria-label="Попередній перегляд наказу">${p && ot === "dismiss" ? rk(p.rank, p.rankName, p.dept) : p && r ? move(rk(p.rank, p.rankName, p.dept), rk(r, (R[r - 1] || {}).n, d, more)) : ""}<div class="od-paper">${blank(staff)}</div></section></div>`;
 }
 
